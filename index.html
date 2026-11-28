@@ -1,0 +1,2232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>摄像头手势切水果</title>
+<style>
+  :root {
+    --bg0: #0b1024;
+    --bg1: #1c1147;
+    --accent: #ffd166;
+    --accent2: #06d6a0;
+    --danger: #ef476f;
+    --panel: rgba(255, 255, 255, 0.08);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: radial-gradient(1200px 800px at 50% -10%, #2a1d63 0%, var(--bg1) 40%, var(--bg0) 100%);
+    color: #f5f6ff;
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  #game {
+    position: fixed; inset: 0;
+    width: 100vw; height: 100vh;
+    display: block; z-index: 1;
+    will-change: transform;
+  }
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(6, 8, 20, 0.55);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .hidden { display: none !important; }
+  /* 画布在任何情况下都不拦截点击/触摸（否则全屏按钮在手机上点不动） */
+  #game { pointer-events: none; touch-action: none; }
+  /* 手机/竖屏：面板可滚动，文字不溢出 */
+  .overlay { overflow: auto; padding: 16px 0; }
+  .panel {
+    width: min(640px, 92vw);
+    padding: 34px 38px;
+    border-radius: 24px;
+    background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04));
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: 0 24px 80px rgba(0,0,0,.5);
+    text-align: center;
+  }
+  .panel h1 {
+    margin: 0 0 8px; font-size: clamp(28px, 4.6vw, 46px);
+    letter-spacing: 2px;
+    background: linear-gradient(90deg, #ffd166, #ef476f, #06d6a0);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .panel h2 { margin: 0 0 14px; font-size: 26px; }
+  .panel p { color: #cfd3ff; line-height: 1.75; margin: 8px 0; font-size: 15px; }
+  .small { font-size: 13px; color: #9aa0d8 !important; }
+  .btn {
+    margin-top: 22px;
+    padding: 14px 44px;
+    font-size: 19px; font-weight: 700; letter-spacing: 2px;
+    color: #1a1033; cursor: pointer;
+    border: none; border-radius: 999px;
+    background: linear-gradient(135deg, #ffd166, #ff9f1c);
+    box-shadow: 0 10px 30px rgba(255, 159, 28, .35);
+    transition: transform .12s ease, box-shadow .12s ease;
+    font-family: inherit;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(255, 159, 28, .5); }
+  .btn:active { transform: translateY(1px); }
+  .btn.ghost {
+    background: transparent; color: #e6e8ff;
+    border: 2px solid rgba(255,255,255,.35);
+    box-shadow: none; font-size: 15px; padding: 10px 26px; margin-top: 14px;
+  }
+  .btn:disabled { opacity: .55; cursor: progress; transform: none; }
+
+  /* ---------- 教学页 ---------- */
+  .tutorial { display: flex; gap: 28px; align-items: center; text-align: left; }
+  .gesture-art {
+    flex: 0 0 170px; height: 210px;
+    border-radius: 18px;
+    background: rgba(0,0,0,.25);
+    border: 1px solid rgba(255,255,255,.14);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .gesture-art svg { width: 140px; height: 180px; }
+  .tutorial-body { flex: 1; min-width: 0; }
+  .hint {
+    margin-top: 14px; min-height: 46px;
+    padding: 12px 14px; border-radius: 12px;
+    font-size: 15px; line-height: 1.5;
+    background: rgba(255,255,255,.07);
+    border-left: 4px solid var(--accent);
+  }
+  .hint.bad { border-left-color: var(--danger); color: #ffd0dc; }
+  .hint.good { border-left-color: var(--accent2); color: #c6ffe8; }
+  .bar-wrap {
+    margin-top: 14px; height: 14px; border-radius: 999px;
+    background: rgba(255,255,255,.12); overflow: hidden;
+  }
+  .bar {
+    height: 100%; width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #06d6a0, #ffd166);
+    transition: width .08s linear;
+  }
+  .bar-label { margin-top: 8px; font-size: 13px; color: #9aa0d8; }
+
+  /* ---------- 结束页 ---------- */
+  .stats { display: flex; gap: 14px; justify-content: center; margin: 22px 0 6px; }
+  .stat {
+    flex: 1; padding: 16px 8px; border-radius: 16px;
+    background: rgba(255,255,255,.07);
+    border: 1px solid rgba(255,255,255,.12);
+  }
+  .stat .v { font-size: 34px; font-weight: 800; color: var(--accent); line-height: 1.1; }
+  .stat .k { font-size: 13px; color: #9aa0d8; margin-top: 4px; }
+
+  .error-box { border-left: 4px solid var(--danger); background: rgba(239,71,111,.12); }
+  .loading-dots::after {
+    content: ''; animation: dots 1.2s steps(4, end) infinite;
+  }
+  @keyframes dots {
+    0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; }
+  }
+
+  /* ================= 移动端（手机浏览器）适配 ================= */
+  @media (max-width: 760px) {
+    .panel { padding: 22px 18px; border-radius: 18px; width: 100%; max-width: 560px; }
+    .panel h1 { font-size: 28px; letter-spacing: 1px; }
+    .panel h2 { font-size: 21px; }
+    .panel p { font-size: 14px; line-height: 1.65; }
+    .btn { padding: 13px 30px; font-size: 17px; margin-top: 16px; }
+    .btn.ghost { padding: 10px 20px; font-size: 14px; }
+    /* 教学页改成上下布局，手部示意图缩小 */
+    .tutorial { flex-direction: column; gap: 12px; text-align: center; }
+    .gesture-art { flex: 0 0 auto; height: 128px; width: 148px; }
+    .gesture-art svg { width: 96px; height: 112px; }
+    .hint { min-height: 0; font-size: 14px; padding: 10px 12px; }
+    .stats { gap: 10px; margin: 14px 0 4px; }
+    .stat { padding: 12px 6px; }
+    .stat .v { font-size: 26px; }
+  }
+  /* 横屏矮屏：把面板压扁，避免按钮被推到屏幕外 */
+  @media (max-height: 460px) {
+    .overlay { align-items: flex-start; }
+    .panel { padding: 14px 16px; }
+    .panel h1 { font-size: 22px; margin-bottom: 2px; }
+    .panel p { margin: 4px 0; font-size: 13px; }
+    .btn { margin-top: 10px; padding: 10px 26px; font-size: 15px; }
+    .gesture-art { display: none; }
+    .hint { min-height: 0; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- 启动页 -->
+<div class="overlay" id="screen-start">
+  <div class="panel">
+    <h1>手势切水果</h1>
+    <p>不用鼠标、不用触屏 —— 只伸出食指，对着摄像头挥一挥手，把飞起来的水果切开。</p>
+    <p class="small">摄像头画面只在本机浏览器内处理，不会上传。建议在光线充足、背景简洁的环境下玩。</p>
+    <p class="small">游戏中按 <b>← / →</b> 方向键可以微调手感灵敏度（默认 1.6）：画面够不着边角就调大，太飘就调小。</p>
+    <button class="btn" id="btn-start">开 始</button>
+    <br />
+    <button class="btn ghost" id="btn-fullscreen">全屏游玩</button>
+  </div>
+</div>
+
+<!-- 加载中 -->
+<div class="overlay hidden" id="screen-loading">
+  <div class="panel">
+    <h2>正在准备<span class="loading-dots"></span></h2>
+    <p id="loading-text">正在请求摄像头权限并加载手部识别模型</p>
+    <p class="small">首次加载需要从 CDN 下载 MediaPipe 模型，请稍等几秒。</p>
+  </div>
+</div>
+
+<!-- 错误页 -->
+<div class="overlay hidden" id="screen-error">
+  <div class="panel">
+    <h2>出错了</h2>
+    <div class="hint bad error-box" id="error-text"></div>
+    <button class="btn" id="btn-retry">重新尝试</button>
+  </div>
+</div>
+
+<!-- 教学页 -->
+<div class="overlay hidden" id="screen-tutorial">
+  <div class="panel">
+    <h2>先学会手势</h2>
+    <div class="tutorial">
+      <div class="gesture-art">
+        <!-- 只伸出食指的手势示意图 -->
+        <svg viewBox="0 0 140 180" xmlns="http://www.w3.org/2000/svg">
+          <g fill="none" stroke="#ffd166" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+            <!-- 食指（伸直） -->
+            <line x1="62" y1="98" x2="62" y2="34" />
+            <!-- 其余四指弯曲成拳 -->
+            <path d="M78 96 q14 -2 16 12 q0 14 -16 12" />
+            <path d="M92 100 q14 0 14 12 q0 12 -14 12" />
+            <path d="M104 110 q12 2 12 14 q0 10 -12 10" />
+            <!-- 拇指 -->
+            <path d="M44 104 q-16 6 -12 22 q4 14 18 12" />
+            <!-- 手掌 -->
+            <path d="M44 118 q0 -22 18 -22 h30 q18 0 18 22 v24 q0 22 -22 22 h-22 q-22 0 -22 -22 z" />
+          </g>
+          <g fill="#ffd166">
+            <circle cx="62" cy="26" r="6" />
+          </g>
+        </svg>
+      </div>
+      <div class="tutorial-body">
+        <p style="font-size:17px;color:#fff;margin-top:0;"><b>请只伸出食指，对准摄像头</b></p>
+        <p>掌心朝向摄像头，其他手指自然握拳。距离摄像头约一臂远。</p>
+        <div class="hint" id="tutorial-hint">把右手举到摄像头前……</div>
+        <div class="bar-wrap"><div class="bar" id="tutorial-bar"></div></div>
+        <div class="bar-label" id="tutorial-bar-label">保持手势 1 秒即可开始</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 结束页 -->
+<div class="overlay hidden" id="screen-end">
+  <div class="panel">
+    <h2>时间到！</h2>
+    <div class="stats">
+      <div class="stat"><div class="v" id="end-score">0</div><div class="k">得分</div></div>
+      <div class="stat"><div class="v" id="end-cut">0</div><div class="k">切中 / 出现</div></div>
+    </div>
+    <p class="small" id="end-best">历史最高分：0</p>
+    <button class="btn" id="btn-again">再玩一次</button>
+    <br />
+    <button class="btn ghost" id="btn-restart-camera">重新校准手势</button>
+  </div>
+</div>
+
+<!-- 手丢失超过 2 秒的暂停提示 -->
+<div class="overlay hidden" id="screen-lost">
+  <div class="panel">
+    <h2>请把手放回摄像头画面</h2>
+    <p>游戏已暂停，检测到你的手后会继续计时。</p>
+  </div>
+</div>
+
+<!-- 触摸设备里的 video 必须始终有一定尺寸，否则部分浏览器会暂停渲染 -->
+<video id="cam-probe" playsinline muted autoplay aria-hidden="true"
+       style="position:fixed;left:-4px;bottom:-4px;width:1px;height:1px;opacity:0.01;pointer-events:none;z-index:-1;"></video>
+
+<script>
+/* =========================================================================
+ * CONFIG —— 所有可调参数集中在这里
+ * ========================================================================= */
+const CONFIG = {
+  // ---------- MediaPipe ----------
+  SDN: 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/',
+  MP_HANDS_JS: 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js',
+  MP_CAMERA_JS: 'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js',
+  CDN_FALLBACKS: [
+    'https://cdn.jsdelivr.net/npm/',
+    'https://unpkg.com/',
+    'https://fastly.jsdelivr.net/npm/',
+  ],
+  MODEL_COMPLEXITY: 0,          // 0=lite 1=full；lite 更快，足够做人手关键点
+  MAX_NUM_HANDS: 2,             // ★ 双手：两只手各自独立判定手势、各自一条刀光
+  MIN_DETECTION_CONFIDENCE: 0.6,
+  MIN_TRACKING_CONFIDENCE: 0.5,
+  DETECT_FPS_TARGET: 20,        // 识别循环的目标频率（用 Video.requestVideoFrameCallback 逐帧驱动）
+  VIDEO_W: 640,
+  VIDEO_H: 480,
+  CAMERA_FPS: 30,               // 向摄像头请求的采集帧率
+
+  // ---------- 指尖平滑（渲染插值）----------
+  // 识别帧率（15~30fps）远低于渲染帧率（60fps），直接画识别坐标会一跳一跳。
+  // 渲染循环里每一帧都朝"最新识别坐标"插值靠近，公式：
+  //   render += (target - render) * SMOOTHING_FACTOR
+  // 这个系数是按 60fps 标定的，实际系数会按帧间隔做等价换算（见 lerpCoeff），
+  // 保证不同刷新率下手感一致；另外单帧位移有上限，快速挥动时贴住手、不"瞬移"。
+  SMOOTHING_FACTOR: 0.4,
+  SMOOTHING_FACTOR_MIN: 0.15,
+  SMOOTHING_FACTOR_MAX: 0.95,
+  // 速度预测：识别帧率只有 15~30fps，两次识别之间手可能已经移动很远，
+  // 直接以"最新识别点"为目标会让光标始终慢半拍、快速挥动时明显滞后。
+  // 做法：用最近两次目标点的位移估计速度，把目标点往前推 PREDICT_FACTOR 个"识别帧间隔"。
+  //   velocity = 新目标 - 上一目标
+  //   target  = 新目标 + velocity * PREDICT_FACTOR
+  PREDICT_FACTOR: 0.15,
+  PREDICT_MAX_MS: 200,          // 速度估计用的采样间隔上限（手停了很久后再动，不算速度）
+  PREDICT_MAX_EXTRA: 240,       // 预测额外推进的最大距离（CSS 像素），防止噪声放大成乱飞
+  SMOOTHING_REF_FPS: 60,        // 上面系数对应的参考刷新率
+  RENDER_TELEPORT_DIST: 180,    // 目标点突然跳到这么远（>屏幕 15%）视为手重新出现，直接吸附（避免拉出一道长条刀光）
+  RENDER_MAX_STEP_PER_FRAME: 90, // 光标单帧最大推进量（CSS 像素 @60fps），快速挥动时既不瞬移也不拖慢
+
+  // ---------- 指尖映射（主画布）----------
+  // 以摄像头画面中心为原点，把指尖归一化偏移量 × sensitivity 后再以主画布中心为原点展开，
+  // 保证手在画面中平移同样距离时，指尖在屏幕上移动得更远（覆盖到边角）。
+  SENSITIVITY: 1.6,
+  SENSITIVITY_MIN: 0.8,
+  SENSITIVITY_MAX: 3.5,
+  SENSITIVITY_STEP: 0.1,
+
+  // ---------- 手势判定（"只伸出食指"）----------
+  // 思路：手掌坐标系下比较指尖到掌心距离与手指长度；
+  //   手指"伸直"= 指尖离掌心距离 / 该手指长度 ≥ INDEX_MIN_STRAIGHT（其他手指用 OTHER_EXTEND_EXT）
+  //   手指"弯曲"= 同上比值 <  CURL_RATIO
+  CURL_RATIO: 0.68,
+  INDEX_MIN_STRAIGHT: 0.88,     // 食指至少 88% 伸直才算数（指尖到掌心距离 / 指长）
+  OTHER_EXTEND_EXT: 0.82,       // 其他手指：指根→指尖距离 / 手掌尺度 ≥ 此值 → 判定为"伸出来了"
+  OTHER_CURL_EXT: 0.55,         // 其他手指：同上比值 < 此值 → 判定为"弯曲"
+  OTHER_LIFT_EXT: 0.95,         // 其他手指：指尖比指根抬高量 / 手掌尺度 ≥ 此值 → 视为竖起
+  EXTEND_TOLERANCE: 1,          // 教学容错：允许额外伸出 1 根手指（无名指/小指误判常见）
+  TUTORIAL_HOLD_MS: 1000,       // 教学页需要连续稳定握姿的时长
+  TUTORIAL_GRACE_MS: 380,       // 短暂失败不清零进度（容错）
+  GESTURE_LOST_MS: 600,         // 游戏中手势从"食指"被判定失效多久后，刀光失效
+
+  // ---------- 手势防抖 ----------
+  // 摄像头每帧的 landmark 会抖动，raw 判定结果会来回跳（刀光一闪一闪）。
+  // 做法：连续 GESTURE_DEBOUNCE_FRAMES 帧结果一致才切换状态，避免"每帧剧烈变化"。
+  GESTURE_DEBOUNCE_FRAMES: 3,
+
+  // ---------- 手指丢失容错 ----------
+  TIP_FADE_MS: 500,             // 手丢失后光标/刀光渐隐时间
+  HAND_LOST_PAUSE_MS: 2000,     // 连续丢失超过该时间 → 暂停并提示
+
+  // ---------- 切中判定 ----------
+  // 手感优先：碰撞半径 = 水果视觉半径 × HIT_RADIUS_SCALE。
+  // 手速很快时，哪怕线段检测再准，光标插值也会"切进水果边缘"，放大 20% 让判定更宽容。
+  HIT_RADIUS_SCALE: 1.2,
+  SWIPE_HISTORY_FRAMES: 10,     // ★ 每只手保留的平滑轨迹点数（8~10 足够画刀光 & 做线段碰撞）
+  SWIPE_POINT_TTL_MS: 220,      // 轨迹点超过这个年龄就不能再用来连线（防手断开后拉出一道长线）
+  SLASH_MIN_DIST: 12,           // 单段滑动最小 CSS 像素距离（过滤抖动）
+  SLASH_MIN_DIST_TUTORIAL: 10,  // 教学页也按同样方式判断（滑动不算失败）
+
+  // ---------- 水果 ----------
+  FRUIT_RADIUS: 46,             // 水果碰撞半径（逻辑坐标）
+  FRUIT_SPEED_MIN: 780,         // 初速（像素/秒，逻辑坐标）
+  FRUIT_SPEED_MAX: 1050,
+  FRUIT_SPEED_GROWTH: 380,      // 60 秒内初速额外增长量（越到后面飞得越快）
+  FRUIT_GRAVITY: 1250,          // 重力
+  FRUIT_MAX_ON_SCREEN: 8,       // ★ 同屏存活物品（水果+炸弹）总数硬上限
+  FRUIT_MAX_ON_SCREEN_LOW: 5,   // 低帧率时同屏上限
+  SPAWN_FIRST_DELAY_MS: 900,
+  SPAWN_MIN_MS: 1500,           // 开局生成间隔（1.5 秒）
+  SPAWN_MAX_MS: 600,            // 后期生成间隔（0.6 秒）
+  SPAWN_RAMP_SEC: 50,           // 难度爬升时长（秒）：10s 起爬，60s 时到达最快
+  SPAWN_BATCH_MIN: 1,           // 每次生成 1~3 个物品
+  SPAWN_BATCH_MAX: 3,
+  SPAWN_BATCH_GAP_MS: 130,      // 同一批物品之间的错开时间（看起来像连着抛出来）
+
+  // ---------- 炸弹 ----------
+  BOMB_START_SEC: 15,           // 前 15 秒不出炸弹
+  BOMB_RATIO_START: 0.10,       // 15 秒后炸弹比例 10%
+  BOMB_RATIO_END: 0.30,         // 到后期升到 30%
+  BOMB_RATIO_RAMP_SEC: 35,      // 从 10% 涨到 30% 的时间
+  BOMB_PENALTY: 30,             // 切中炸弹扣分
+  BOMB_FLASH_MS: 420,           // 全屏红闪时长
+  TIME_SCALE: 1.0,              // 时间缩放（调试用）
+
+  // ---------- 玩法 ----------
+  GAME_DURATION_MS: 60000,
+  SCORE_PER_FRUIT: 10,
+
+  // ---------- 对象池 ----------
+  // 水果/炸弹、粒子、两半果肉、飘字全部预创建并循环复用，游戏过程中不再 new，避免 GC 卡顿。
+  POOL_FRUIT: 16,               // 水果/炸弹池（> 同屏上限，留余量）
+  POOL_PARTICLE: 320,
+  POOL_HALF: 32,
+  POOL_FLOAT_TEXT: 24,
+
+  // ---------- 特效 / 性能 ----------
+  PARTICLE_COUNT: 18,
+  PARTICLE_COUNT_LOW: 7,
+  MAX_PARTICLES: 260,
+  FLOAT_TEXT_MS: 800,
+  LOW_FPS_THRESHOLD: 40,        // 低于该渲染帧率 → 降级
+  LOW_FPS_CONFIRM_SEC: 1.5,
+  RECOVER_FPS_THRESHOLD: 54,
+
+  // ---------- 视觉 ----------
+  TRAIL_MAX_AGE_MS: 260,        // 刀光拖尾最长存活时间
+  TRAIL_MIN_WIDTH: 3,
+  TRAIL_MAX_WIDTH: 16,
+};
+
+/* 水果种类：emoji 绘制，radius 为绘制半径倍数（碰撞半径统一用 FRUIT_RADIUS） */
+const FRUIT_TYPES = [
+  { emoji: '🍉', name: '西瓜', score: 10, side: [1.05, 1.0] },
+  { emoji: '🍊', name: '橙子', score: 10, side: [1.0, 1.0] },
+  { emoji: '🍎', name: '苹果', score: 10, side: [1.0, 1.0] },
+  { emoji: '🍋', name: '柠檬', score: 10, side: [1.0, 1.0] },
+  { emoji: '🍇', name: '葡萄', score: 15, side: [1.0, 1.0] },
+  { emoji: '🥝', name: '猕猴桃', score: 15, side: [1.0, 1.0] },
+  { emoji: '🍍', name: '菠萝', score: 15, side: [1.0, 1.0] },
+];
+const BOMB_TYPE = { emoji: '💣', name: '炸弹', score: 0, isBomb: true };
+
+/* =========================================================================
+ * 基础工具
+ * ========================================================================= */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* =========================================================================
+ * Canvas 与逻辑坐标系
+ *   渲染分辨率 = CSS 尺寸 × dpr（最多 2）
+ *   游戏逻辑坐标 = CSS 像素（720 宽设计宽度等比缩放，保证不同屏幕手感一致）
+ * ========================================================================= */
+const canvas = $('game');
+const ctx = canvas.getContext('2d', { alpha: true });
+const View = { w: 0, h: 0, dpr: 1, scale: 1, ox: 0, oy: 0 };
+
+function resizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssW = window.innerWidth;
+  const cssH = window.innerHeight;
+  View.dpr = dpr;
+  View.w = cssW;
+  View.h = cssH;
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+  updateViewTransform();
+}
+window.addEventListener('resize', resizeCanvas);
+
+/** 根据当前舞台高度计算缩放：把"逻辑宽 720、高 720 的舞台"保持在视野内 */
+function updateViewTransform() {
+  const DESIGN_W = 720;
+  // 舞台按设计宽度与高度中的较大者缩放，保证水果之间有足够空间
+  const scale = Math.min(View.w / DESIGN_W, View.h / 900) * 1.0;
+  View.scale = clamp(scale, 0.55, 1.6);
+  View.ox = View.w / 2;
+  View.oy = View.h / 2;
+}
+
+/** CSS 像素坐标 → 逻辑坐标 */
+function toWorld(x, y) {
+  return { x: (x - View.ox) / View.scale, y: (y - View.oy) / View.scale };
+}
+/** 逻辑坐标 → CSS 像素坐标 */
+function toScreen(x, y) {
+  return { x: x * View.scale + View.ox, y: y * View.scale + View.oy };
+}
+/** 逻辑坐标下的舞台半宽/半高 */
+function stageHalf() {
+  return { hw: View.w / 2 / View.scale, hh: View.h / 2 / View.scale };
+}
+
+/* =========================================================================
+ * 全局状态
+ * ========================================================================= */
+const State = {
+  screen: 'start',            // start | loading | error | tutorial | playing | end
+  ready: false,               // MediaPipe + 摄像头是否就绪
+
+  // ---- 手指（★ 双手：每只手一个槽位，各自独立的插值/轨迹/手势状态）----
+  // 槽位由 MediaPipe 的 handedness 决定：右手 → 槽位 0，左手 → 槽位 1；
+  // 只识别到一只手时不区分左右，直接占用槽位 0，保证"单手也能流畅教学"。
+  // 每个槽位结构见 createHandSlot()：present / renderTip / points / fingerState / ...
+  hands: [],
+  handPresent: false,         // 是否至少检测到一只手（整体判定用）
+  handLostAt: 0,              // 所有手都丢失的起始时间戳
+  tipFade: 1,                 // 光标不透明度（处理渐隐）
+  tutorialHold: 0,            // 已稳定保持时长（累计，逻辑见 updateGestureHold）
+  tutorialFailSince: 0,
+  handCount: 0,               // 最近一帧检测到的手数量（HUD 显示用）
+
+  // ---- 游戏 ----
+  fruits: [],
+  particles: [],
+  floatTexts: [],
+  halves: [],
+  slashStrokes: [],           // 刀光笔画（屏幕 CSS 坐标，用于绘制）
+  score: 0,
+  cutCount: 0,
+  spawnCount: 0,
+  best: 0,
+  timeLeft: 0,
+  lastSpawnAt: 0,
+  pausedForHand: false,
+  flashAt: 0,                 // 切中炸弹后的全屏红闪起始时间（0 = 无）
+  dedupeToken: 0,             // 每局递增，用于回收上一局残留的对象池 token
+
+  // ---- 对象池 ----
+  fruitPool: [],              // 预创建的水果/炸弹对象（POOL_FRUIT 个），永远不 new
+  particlePool: [],           // 粒子池
+  halfPool: [],               // 两半果肉池
+  floatTextPool: [],          // 飘字池
+
+  // ---- 性能 ----
+  fps: 60,
+  fpsSamples: [],
+  lowFps: false,
+  lowFpsSince: 0,
+  effectsScale: 1,
+};
+
+try { State.best = parseInt(localStorage.getItem('gfn_best') || '0', 10) || 0; } catch (e) { State.best = 0; }
+
+/* =========================================================================
+ * 屏幕切换
+ * ========================================================================= */
+function showScreen(name) {
+  State.screen = name;
+  for (const id of ['screen-start', 'screen-loading', 'screen-error', 'screen-tutorial', 'screen-end']) {
+    $(id).classList.toggle('hidden', id !== 'screen-' + name);
+  }
+  $('screen-lost').classList.add('hidden');
+}
+function showLostOverlay(show) {
+  $('screen-lost').classList.toggle('hidden', !show);
+}
+function showError(msg) {
+  State.screen = 'error';
+  for (const id of ['screen-start', 'screen-loading', 'screen-tutorial', 'screen-end']) $(id).classList.add('hidden');
+  $('screen-error').classList.remove('hidden');
+  $('error-text').textContent = msg;
+  $('btn-retry').disabled = false;
+  $('btn-retry').textContent = '重新尝试';
+}
+
+/* =========================================================================
+ * 加载外部脚本（多 CDN 回退）
+ * ========================================================================= */
+function loadScript(urls) {
+  return new Promise((resolve, reject) => {
+    let i = 0;
+    const tryNext = () => {
+      if (i >= urls.length) { reject(new Error('所有 CDN 均加载失败：' + urls[0])); return; }
+      const url = urls[i++];
+      const s = document.createElement('script');
+      s.src = url;
+      s.async = true;
+      s.crossOrigin = 'anonymous';
+      s.onload = () => resolve(url);
+      s.onerror = () => { s.remove(); tryNext(); };
+      document.head.appendChild(s);
+    };
+    tryNext();
+  });
+}
+
+/* =========================================================================
+ * MediaPipe Hands 初始化 + 摄像头
+ * ========================================================================= */
+let hands = null;
+let cameraCtl = null;
+let mpLoopRunning = false;
+let videoEl = null;
+
+function buildCdnUrls(path) {
+  return CONFIG.CDN_FALLBACKS.map((b) => b + path);
+}
+
+async function initHandsAndCamera() {
+  if (State.ready) { showScreen('tutorial'); startTutorial(); return; }
+
+  showScreen('loading');
+  $('loading-text').textContent = '正在加载手部识别脚本（MediaPipe Hands）…';
+
+  // 1) 加载脚本
+  try {
+    await loadScript(buildCdnUrls('@mediapipe/hands/hands.js'));
+    await loadScript(buildCdnUrls('@mediapipe/camera_utils/camera_utils.js'));
+  } catch (e) {
+    showError('手部识别库加载失败：请检查网络（需要能访问 CDN），然后点击「重新尝试」。\n' + e.message);
+    return;
+  }
+  if (typeof window.Hands === 'undefined' || typeof window.Camera === 'undefined') {
+    showError('手部识别库已下载，但没有正确初始化（Hands / Camera 未定义）。请点击「重新尝试」，或换用 Chrome / Edge 浏览器。');
+    return;
+  }
+
+  $('loading-text').textContent = '正在请求摄像头权限…';
+  // 触摸设备（手机）上，video 必须出现在页面里且有一定尺寸，否则部分浏览器会暂停解码
+  const video = document.getElementById('cam-probe') || document.createElement('video');
+  video.playsInline = true;
+  video.muted = true;
+  video.autoplay = true;
+  videoEl = video;
+
+  // 2) 摄像头：显式 getUserMedia 先拿权限，便于给出明确的错误提示
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: CONFIG.VIDEO_W,          // 640
+        height: CONFIG.VIDEO_H,         // 480
+        frameRate: CONFIG.CAMERA_FPS,   // 向摄像头请求 30fps
+        facingMode: 'user',
+      },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    // 尽量让实际输出也达到 30fps（部分摄像头默认 15fps）
+    const track = stream.getVideoTracks()[0];
+    if (track) {
+      try {
+        await track.applyConstraints({ frameRate: CONFIG.CAMERA_FPS });
+      } catch (e) { /* 不支持就忽略 */ }
+      const st = track.getSettings ? track.getSettings() : {};
+      State.cameraInfo = (st.width || CONFIG.VIDEO_W) + '×' + (st.height || CONFIG.VIDEO_H) +
+        (st.frameRate ? ' @' + Math.round(st.frameRate) + 'fps' : '');
+    }
+  } catch (err) {
+    const name = err && err.name ? err.name : 'UnknownError';
+    let msg;
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      msg = '摄像头权限被拒绝。请在地址栏左侧的🔒图标中允许使用摄像头，然后点击「重新尝试」。';
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      msg = '没有检测到摄像头设备。请连接摄像头后点击「重新尝试」。';
+    } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+      msg = '摄像头被其他程序占用（如微信、钉钉、其他浏览器标签）。请关闭占用摄像头的程序后点击「重新尝试」。';
+    } else if (location.protocol === 'file:' && name === 'SecurityError') {
+      msg = '浏览器出于安全限制拒绝了摄像头访问。';
+    } else {
+      msg = '无法打开摄像头：' + name;
+    }
+    showError(msg);
+    return;
+  }
+
+  // 3) 初始化 Hands
+  $('loading-text').textContent = '正在初始化手部识别模型（首次约需 3~10 秒）…';
+  hands = new window.Hands({ locateFile: (file) => CONFIG.SDN + file });
+  hands.setOptions({
+    maxNumHands: CONFIG.MAX_NUM_HANDS,
+    modelComplexity: CONFIG.MODEL_COMPLEXITY,
+    minDetectionConfidence: CONFIG.MIN_DETECTION_CONFIDENCE,
+    minTrackingConfidence: CONFIG.MIN_TRACKING_CONFIDENCE,
+  });
+  hands.onResults(onHandResults);
+
+  try {
+    await hands.send({ image: video });
+  } catch (err) {
+    showError('手部识别模型初始化失败：可能是网络无法下载模型文件（' + CONFIG.SDN + '）。\n请检查网络后点击「重新尝试」。');
+    return;
+  }
+
+  State.ready = true;
+  showScreen('tutorial');
+  startTutorial();
+  startDetectionLoop();
+}
+
+/**
+ * 识别循环：MediaPipe 的推理自己带排队，所以直接按"摄像头新帧到达"驱动——
+ * 优先用 requestVideoFrameCallback（每一帧视频都跑一次识别，可用帧率最高），
+ * 浏览器不支持时退化为 rAF + 时间间隔节流。
+ * 渲染则完全独立：tick() 里的 requestAnimationFrame 负责插值与绘制。
+ */
+function startDetectionLoop() {
+  if (mpLoopRunning) return;
+  mpLoopRunning = true;
+  let busy = false;
+  const interval = 1000 / CONFIG.DETECT_FPS_TARGET;
+  let last = 0;
+
+  const runDetect = async () => {
+    if (!mpLoopRunning || busy) return;
+    if (!videoEl || videoEl.readyState < 2) return;
+    busy = true;
+    try { await hands.send({ image: videoEl }); } catch (e) { /* 单帧失败忽略 */ }
+    busy = false;
+  };
+
+  if (typeof videoEl.requestVideoFrameCallback === 'function') {
+    const onVideoFrame = (now) => {
+      if (!mpLoopRunning) return;
+      runDetect();
+      videoEl.requestVideoFrameCallback(onVideoFrame);
+    };
+    videoEl.requestVideoFrameCallback(onVideoFrame);
+    return;
+  }
+
+  const tick = (now) => {
+    if (!mpLoopRunning) return;
+    if (now - last >= interval) { last = now; runDetect(); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/* =========================================================================
+ * 手势判定
+ * ========================================================================= */
+const LM = { WRIST: 0, T2: 2, T3: 3, T4: 4, I5: 5, I6: 6, I7: 7, I8: 8, M9: 9, M10: 10, M11: 11, M12: 12,
+             R13: 13, R14: 14, R15: 15, R16: 16, P17: 17, P18: 18, P19: 19, P20: 20 };
+
+/**
+ * ★ 全局唯一的坐标映射函数：归一化坐标 → 主画布 CSS 像素
+ *
+ * 输入：**已经镜像过**的归一化坐标（x 方向已按 1-x 翻转），0~1 表示摄像头画面范围
+ * 输出：主画布 CSS 像素坐标（canvas 从左上角数起的像素）
+ *
+ * 步骤：
+ *   1. 以画面中心为原点取偏移：dx = x - 0.5，dy = y - 0.5
+ *   2. 灵敏度放大：dx *= SENSITIVITY，dy *= SENSITIVITY（默认 1.6，手够得着屏幕边角）
+ *   3. cover 比例映射：摄像头 4:3 画面按 cover 铺满屏幕，
+ *      base = max(W/videoW, H/videoH)，卡尺取 halfW = videoW*base/2、halfH = videoH*base/2
+ *   4. 映射到主画布：px = W/2 + dx*halfW，py = H/2 + dy*halfH
+ *
+ * 注意：**镜像不在这里做**。镜像只在 onHandResults 里对原始 landmark 做一次（x = 1 - x），
+ * 所有下游（光标、刀光、切中判定、小窗标记）都直接消费那个已镜像的坐标，
+ * 所以全游戏只有一处做镜像、只有一处做映射换算。
+ */
+function mapToScreen(nx, ny) {
+  const W = View.w, H = View.h;
+  const vw = (videoEl && videoEl.videoWidth) || CONFIG.VIDEO_W;
+  const vh = (videoEl && videoEl.videoHeight) || CONFIG.VIDEO_H;
+
+  const base = Math.max(W / vw, H / vh);   // cover
+  const halfW = (vw * base) / 2;
+  const halfH = (vh * base) / 2;
+
+  const s = CONFIG.SENSITIVITY;
+  const dx = (nx - 0.5) * s;
+  const dy = (ny - 0.5) * s;
+
+  return { x: W / 2 + dx * halfW, y: H / 2 + dy * halfH };
+}
+
+function dist2(a, b) { const dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy; }
+function dist3(a, b) { const dx = a.x - b.x, dy = a.y - b.y, dz = (a.z || 0) - (b.z || 0); return Math.sqrt(dx*dx + dy*dy + dz*dz); }
+
+/**
+ * 识别"只伸出食指"
+ * 返回 { ok, finger, indexExtend, othersExtended, reason }
+ * 判定细节：
+ *  1. 掌心位置 = 手腕(0) 与中指根(9) 的中点
+ *  2. 每根手指：指尖到掌心距离 / 该手指长度（近端指节到指尖长度）→ ratio
+ *  3. 食指 ratio ≥ INDEX_MIN_STRAIGHT → 伸直
+ *     其他手指 ratio < CURL_RATIO → 弯曲
+ *     介于两者之间视为"不确定"，若为其他手指则按半伸处理（算作容错范围内）
+ *  4. 中指/无名指/小指中"明确伸直"的数量 ≤ EXTEND_TOLERANCE 才算通过
+ *  5. 食指指尖在屏幕方向上有明显高于其余手指（语义上的"伸出"）
+ */
+function classifyGesture(lm) {
+  const tips = [LM.I8, LM.M12, LM.R16, LM.P20];
+  const roots = [LM.I5, LM.M9, LM.R13, LM.P17];
+  const pips = [LM.I6, LM.M10, LM.R14, LM.P18];
+
+  const palm = { x: (lm[LM.WRIST].x + lm[LM.M9].x) / 2, y: (lm[LM.WRIST].y + lm[LM.M9].y) / 2, z: ((lm[LM.WRIST].z || 0) + (lm[LM.M9].z || 0)) / 2 };
+  // 手掌尺度：手腕到中指根的距离（用于和手掌大小/离摄像头远近无关的归一化）
+  const palmScale = dist3(lm[LM.WRIST], lm[LM.M9]) + 1e-6;
+
+  const ratios = tips.map((tip, i) => {
+    const toPalm = dist3(lm[tip], palm);
+    const fingerLen = dist3(lm[roots[i]], lm[tip]) + 1e-6;
+    // 单根手指长度太短（可能被遮挡/合并），按不确定处理
+    const segLen = dist3(lm[roots[i]], lm[tips[i]]);
+    if (segLen < 0.02) return null;
+    return toPalm / (segLen * 1.15); // 1.15 ≈ 指尖到掌心中点距离 / 指长 的经验归一
+  });
+
+  const indexRatio = ratios[0];
+  const indexExtended = indexRatio !== null && indexRatio >= CONFIG.INDEX_MIN_STRAIGHT;
+
+  // 其他三根手指（中/无名/小指）的"伸出程度"：
+  //   ext  = 指根到指尖的直线距离 / 手掌尺度（伸直≈0.9~1.4，弯曲≈0.1~0.5）
+  //   lift = 指尖相对指根在 y 方向上的抬高量 / 手掌尺度（手竖起时伸直的手指明显更高）
+  const others = [1, 2, 3].map((i) => ({
+    tip: lm[tips[i]],
+    ratio: ratios[i],
+    ext: dist3(lm[tips[i]], lm[roots[i]]) / palmScale,
+    lift: (lm[roots[i]].y - lm[tips[i]].y) / palmScale,
+  }));
+  const extendedOthers = others.filter((o) => {
+    if (o.ext >= CONFIG.OTHER_EXTEND_EXT) return true;                             // 明显伸直
+    if (o.ext >= CONFIG.OTHER_EXTEND_EXT * 0.82 && o.lift >= CONFIG.OTHER_LIFT_EXT) return true; // 接近伸直且竖起
+    return false;
+  });
+  const curledOthers = others.filter((o) => o.ext < CONFIG.OTHER_CURL_EXT).length;
+
+  // 食指指尖是否真的"竖起来"：指尖比近端指节更远离掌心
+  const indexStraight = indexExtended && dist3(lm[LM.I8], palm) > dist3(lm[LM.I6], palm) * 1.05;
+
+  const ok = indexStraight && extendedOthers.length <= CONFIG.EXTEND_TOLERANCE;
+
+  // ---- 给出具体提示 ----
+  let reason = '';
+  if (!indexStraight) {
+    if (indexRatio === null || dist3(lm[LM.I5], lm[LM.I8]) < 0.02) reason = '看不清你的手指，请把手靠近摄像头一点';
+    else if (!indexExtended) reason = '请把食指伸直';
+    else reason = '食指再伸直一点';
+  } else if (extendedOthers.length > CONFIG.EXTEND_TOLERANCE) {
+    const names = { 1: '中指', 2: '无名指', 3: '小指' };
+    const which = others
+      .map((o, i) => (extendedOthers.includes(o) ? names[i + 1] : null))
+      .filter(Boolean);
+    reason = which.join('、') + '也伸出来了，请只伸食指';
+  } else if (curledOthers < 2) {
+    reason = '其他手指再握紧一点';
+  } else {
+    reason = '手势正确，保持住！';
+  }
+
+  return {
+    ok,
+    indexRatio,
+    extendedOthers: extendedOthers.length,
+    curledOthers,
+    reason,
+  };
+}
+
+/* =========================================================================
+ * 手势防抖 & 单手槽位（★ 双手改造）
+ * ========================================================================= */
+/**
+ * 创建一只手的数据槽位（两只手各一个，互不影响）
+ *   present     : 本槽位当前是否有一只手（由 handedness 决定归属）
+ *   fingerState : 防抖后的手势判定结果 { ok, reason, ... }
+ *   renderTip   : ★ 渲染插值后的指尖位置（CSS 像素）——光标 / 刀光 / 切中判定都用它
+ *   points      : ★ 平滑后指尖的最近 N 帧历史（SWIPE_HISTORY_FRAMES），切中判定用"末两点"连线
+ */
+function createHandSlot(side) {
+  return {
+    side,                 // 'R' | 'L'
+    present: false,
+    lostAt: 0,
+    // ---- 识别层（onHandResults 写入）----
+    target: null,         // 插值目标点（已做速度预测）
+    targetOk: false,      // 目标点对应的手势是否有效
+    targetAt: 0,
+    mapped: null,         // 上一帧"未预测"的映射点（速度估计基准）
+    mappedAt: 0,
+    // ---- 手势防抖 ----
+    rawOk: false,         // 原始判定（每帧变化）
+    rawState: null,       // 原始判定详情（含具体提示文案）
+    stableOk: false,      // 防抖后的判定（游戏里真正生效的那个）
+    stableState: null,
+    flipCount: 0,         // 连续相反结果计数
+    // ---- 渲染层（渲染循环写入）----
+    renderTip: null,
+    renderTipAt: 0,
+    renderOk: false,
+    fade: 1,
+    points: [],
+  };
+}
+State.hands = [createHandSlot('R'), createHandSlot('L')];
+
+function resetHandSlot(h) {
+  h.present = false;
+  h.lostAt = 0;
+  h.target = null;
+  h.targetOk = false;
+  h.targetAt = 0;
+  h.mapped = null;
+  h.mappedAt = 0;
+  h.rawOk = false;
+  h.rawState = null;
+  h.stableOk = false;
+  h.stableState = null;
+  h.flipCount = 0;
+  h.renderTip = null;
+  h.renderTipAt = 0;
+  h.renderOk = false;
+  h.fade = 1;
+  if (h.points.length) h.points.length = 0;
+}
+
+function resetAllHands() {
+  for (const h of State.hands) resetHandSlot(h);
+  State.handPresent = false;
+  State.handLostAt = 0;
+  State.tipFade = 1;
+  State.handCount = 0;
+}
+
+/**
+ * 手势防抖：连续 GESTURE_DEBOUNCE_FRAMES 帧 raw 判定一致才切换 stable 状态。
+ * 效果：摄像头 landmark 抖动导致的"食指↔拳头"来回跳会被吃掉，刀光不会一闪一闪；
+ *       但稳定手势本身切换很快（3 帧 ≈ 识别帧率下 0.1~0.15 秒）。
+ */
+function debounceGesture(h, rawOk, rawState) {
+  h.rawOk = rawOk;
+  h.rawState = rawState;
+  if (rawOk === h.stableOk) {
+    h.flipCount = 0;         // 与当前稳定态一致 → 计数清零
+    h.stableState = rawState;
+    return;
+  }
+  // 与稳定态相反：连续 FRAMES 帧都相反才真正翻转（手抖一帧不会让刀光忽亮忽灭，教学页计时也不会被清零）
+  h.flipCount++;
+  if (h.flipCount >= CONFIG.GESTURE_DEBOUNCE_FRAMES) {
+    h.stableOk = rawOk;
+    h.stableState = rawState;
+    h.flipCount = 0;
+  }
+}
+
+/* =========================================================================
+ * MediaPipe 结果回调（识别帧）
+ *   ★ 镜像只在这里做一次：指尖归一化坐标 x = 1 - x
+ *   ★ 映射只调用 mapToScreen 一次，结果作为"渲染插值的目标点"存进 hand.target，
+ *     真正的光标位置由渲染循环插值推进（见 updateRenderTip）。
+ *   ★ 最多两只手：按 handedness 分派到手部槽位 0 / 1，各自独立判定手势、独立刀光。
+ * ========================================================================= */
+function onHandResults(results) {
+  const now = performance.now();
+  const allLm = results.multiHandLandmarks || [];
+  const handedness = results.multiHandedness || [];
+
+  // 本帧分派结果：'R' 用槽位 0，'L' 用槽位 1；只检测到一只时不区分左右，占用槽位 0
+  const assigned = [false, false];
+  if (allLm.length === 1) {
+    assigned[0] = true;
+    updateOneHand(State.hands[0], allLm[0], now);
+  } else {
+    for (let i = 0; i < allLm.length && i < CONFIG.MAX_NUM_HANDS; i++) {
+      const info = handedness[i] || {};
+      const label = info.label || (info.classification && info.classification[0] && info.classification[0].label) || '';
+      const idx = /^left$/i.test(label) ? 1 : 0;
+      const slot = idx === 0 || assigned[0] ? State.hands[idx] : State.hands[idx];
+      if (assigned[idx]) continue;           // 同标签重复（极少见）→ 丢弃
+      assigned[idx] = true;
+      updateOneHand(slot, allLm[i], now);
+    }
+  }
+
+  // 没分派到手的那一侧 → 视为丢失
+  for (let i = 0; i < State.hands.length; i++) {
+    if (!assigned[i] && State.hands[i].present) markHandLost(State.hands[i], now);
+  }
+
+  // 整体"有没有手"（暂停判定 / 教学提示用）
+  const anyPresent = State.hands[0].present || State.hands[1].present;
+  State.handCount = (State.hands[0].present ? 1 : 0) + (State.hands[1].present ? 1 : 0);
+  if (anyPresent) {
+    State.handPresent = true;
+    State.handLostAt = 0;
+    State.tipFade = 1;
+  } else if (!State.handLostAt) {
+    State.handLostAt = now;
+  }
+
+  updateGestureHold(now);
+}
+
+/** 处理一只手的单帧识别结果 */
+function updateOneHand(h, lm, now) {
+  // ---- ① 统一提取食指指尖(8) 并在此完成镜像（全游戏唯一一次镜像）----
+  const tip = lm[LM.I8];
+  const mx = 1 - tip.x;   // 镜像：与摄像头画面（CSS 里 scaleX(-1)）同向
+  const my = tip.y;
+
+  // ---- ② 唯一的映射换算：归一化（已镜像）→ 主画布 CSS 像素 ----
+  const mapped = mapToScreen(mx, my);
+
+  // ---- ③ 速度预测：target = 新目标 + (新目标 - 上一目标) * PREDICT_FACTOR ----
+  const pred = predictTarget(h, mapped, now);
+
+  // ---- ④ 手势判定 + 防抖 ----
+  const g = classifyGesture(lm);
+  debounceGesture(h, g.ok, g);
+
+  h.target = pred;               // 预测后的插值目标（CSS 像素）
+  h.targetOk = h.stableOk;       // 用防抖后的结果驱动刀光 / 切中
+  h.targetAt = now;
+  h.present = true;
+  h.lostAt = 0;
+  h.fade = 1;
+}
+
+/**
+ * 速度预测（每只手独立）。
+ *   velocity = cur - prev
+ *   target   = cur + velocity * PREDICT_FACTOR
+ * 采样间隔过长（PREDICT_MAX_MS 以上）时速度不可信，不做预测；
+ * 额外位移有上限（PREDICT_MAX_EXTRA），避免 landmark 抖动被放大。
+ */
+function predictTarget(h, cur, now) {
+  const prev = h.mapped;
+  const prevAt = h.mappedAt;
+
+  if (!prev) {
+    h.mapped = { x: cur.x, y: cur.y };
+    h.mappedAt = now;
+    return { x: cur.x, y: cur.y };
+  }
+
+  let vx = 0, vy = 0;
+  if (now - prevAt > 0 && now - prevAt <= CONFIG.PREDICT_MAX_MS) {
+    vx = cur.x - prev.x;
+    vy = cur.y - prev.y;
+  }
+
+  let ox = vx * CONFIG.PREDICT_FACTOR;
+  let oy = vy * CONFIG.PREDICT_FACTOR;
+  const extra = Math.sqrt(ox * ox + oy * oy);
+  if (extra > CONFIG.PREDICT_MAX_EXTRA) {
+    const k = CONFIG.PREDICT_MAX_EXTRA / extra;
+    ox *= k; oy *= k;
+  }
+
+  h.mapped = { x: cur.x, y: cur.y };
+  h.mappedAt = now;
+  return { x: cur.x + ox, y: cur.y + oy };
+}
+
+/** 某只手从画面里消失：光标停在最后位置并渐隐，不记录新点 */
+function markHandLost(h, now) {
+  h.present = false;
+  h.rawState = null;
+  h.rawOk = false;
+  h.stableState = null;
+  h.stableOk = false;
+  h.flipCount = 0;
+  if (!h.lostAt) h.lostAt = now;
+}
+
+/* =========================================================================
+ * 渲染插值：把**每只手的**光标从当前位置朝"最新识别坐标"平滑推进
+ *   renderX += (targetX - renderX) * factor
+ *   factor = 1 - (1 - SMOOTHING_FACTOR)^(dt*60)，不同刷新率手感一致；
+ *   单帧推进量有上限，快速挥动时光标贴住手但仍连续，不会"瞬移"。
+ * ========================================================================= */
+function lerpCoeff(k, dtSec) {
+  const dtFrames = dtSec * CONFIG.SMOOTHING_REF_FPS;
+  const eff = clamp(dtFrames, 0, 3);
+  return 1 - Math.pow(1 - k, eff);
+}
+
+function updateRenderTip(h, dtSec, now) {
+  const target = h.target;
+  if (!target) return;
+
+  // 手长时间丢失后重新出现 / 首次出现：直接吸附，避免从旧位置"飞"过来拉出假刀光
+  if (!h.renderTip || now - h.renderTipAt > CONFIG.TIP_FADE_MS) {
+    h.renderTip = { x: target.x, y: target.y };
+    h.renderOk = h.targetOk;
+    h.renderTipAt = now;
+    h.points.length = 0;
+    pushTipPoint(h, target.x, target.y, now, h.targetOk);
+    return;
+  }
+
+  const k = h.present ? CONFIG.SMOOTHING_FACTOR : 0;
+  let factor = lerpCoeff(k, dtSec);
+  if (!isFinite(factor)) factor = 1;
+
+  const maxStep = CONFIG.RENDER_MAX_STEP_PER_FRAME * Math.max(1, dtSec * 60);
+
+  const dx = target.x - h.renderTip.x;
+  const dy = target.y - h.renderTip.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  if (dist > CONFIG.RENDER_TELEPORT_DIST) {
+    h.renderTip.x = target.x;
+    h.renderTip.y = target.y;
+    h.renderOk = h.targetOk;
+    h.renderTipAt = now;
+    h.points.length = 0;
+    pushTipPoint(h, target.x, target.y, now, h.targetOk);
+    return;
+  }
+
+  let step = dist * factor;
+  if (step > maxStep) step = maxStep;
+  if (dist > 1e-4) {
+    h.renderTip.x += (dx / dist) * step;
+    h.renderTip.y += (dy / dist) * step;
+  }
+  if (Math.sqrt((target.x - h.renderTip.x) * (target.x - h.renderTip.x) +
+                (target.y - h.renderTip.y) * (target.y - h.renderTip.y)) < 0.6) {
+    h.renderTip.x = target.x;
+    h.renderTip.y = target.y;
+  }
+  h.renderOk = h.present && h.targetOk;
+  h.renderTipAt = now;
+
+  pushTipPoint(h, h.renderTip.x, h.renderTip.y, now, h.renderOk);
+}
+
+/** 记录平滑后的光标轨迹（渲染帧率，60fps 下最近 10 帧 ≈ 0.17 秒） */
+function pushTipPoint(h, x, y, now, ok) {
+  const pts = h.points;
+  const last = pts[pts.length - 1];
+  if (last) {
+    const ddx = x - last.x, ddy = y - last.y;
+    if (ddx * ddx + ddy * ddy < 0.25) {
+      last.t = now;          // 静止时只更新时间戳，不制造重复点
+      last.ok = ok;
+      return;
+    }
+  }
+  pts.push({ x, y, t: now, ok });
+  if (pts.length > CONFIG.SWIPE_HISTORY_FRAMES) pts.shift();
+}
+
+/* =========================================================================
+ * 教学页：手势稳定计时（任意一只手稳定比出"只伸食指"即可开始）
+ * ========================================================================= */
+function updateGestureHold(now) {
+  let anyOk = false;
+  let anyPresent = false;
+  for (const h of State.hands) {
+    if (h.present) anyPresent = true;
+    if (h.stableOk) anyOk = true;
+  }
+
+  if (anyOk) {
+    State.tutorialFailSince = 0;
+    if (State.tutorialLastTick) State.tutorialHold += clamp(now - State.tutorialLastTick, 0, 200);
+    State.tutorialLastTick = now;
+  } else {
+    State.tutorialLastTick = 0;
+    if (anyPresent && !State.tutorialFailSince) State.tutorialFailSince = now;
+    if (!anyPresent || now - State.tutorialFailSince > CONFIG.TUTORIAL_GRACE_MS) {
+      State.tutorialHold = 0;
+    }
+  }
+
+  if (State.screen === 'tutorial' && State.tutorialHold >= CONFIG.TUTORIAL_HOLD_MS) {
+    startGame();
+  }
+}
+
+function startTutorial() {
+  State.tutorialHold = 0;
+  State.tutorialFailSince = 0;
+  State.tutorialLastTick = 0;
+  // 光标位置保留（手还在画面里时不跳），只清空轨迹
+  for (const h of State.hands) h.points.length = 0;
+  $('tutorial-hint').className = 'hint';
+  $('tutorial-hint').textContent = '把手举到摄像头前，只伸出食指……';
+  $('tutorial-bar').style.width = '0%';
+}
+
+/** 教学页提示用：挑一只"最有意义"的手（优先手势正确的手，否则检测到的手） */
+function tutorialHand() {
+  const [a, b] = State.hands;
+  if (a.present && a.stableOk) return a;
+  if (b.present && b.stableOk) return b;
+  if (a.present && b.present) return (b.rawState && !b.rawOk) ? b : a;
+  return a.present ? a : (b.present ? b : null);
+}
+/* =========================================================================
+ * 切中判定（核心）
+ *   - 每只手用自己平滑后光标轨迹（hand.points，最近 SWIPE_HISTORY_FRAMES 帧）里
+ *     "上一帧位置 → 当前帧位置"的线段
+ *   - 线段与圆碰撞：圆心到线段距离 < 半径（快速挥动跨帧越过水果也能切中）
+ *   - 先做 AABB / 距离平方快速剔除（不开根号），再做精确的线段-圆求交
+ *   - ★ 水果/炸弹带 isSliced 状态位：一旦被任一只手切中立刻置 true 并移出存活列表，
+ *     两只手同时划过同一水果也不会出现双份特效 / 双倍加分
+ *   - 每帧调用一次（由渲染循环驱动，见 tick）
+ * ========================================================================= */
+function pointToSegmentDist2(px, py, ax, ay, bx, by) {
+  const abx = bx - ax, aby = by - ay;
+  const apx = px - ax, apy = py - ay;
+  const ab2 = abx * abx + aby * aby;
+  let t = ab2 > 1e-9 ? (apx * abx + apy * aby) / ab2 : 0;
+  t = t < 0 ? 0 : (t > 1 ? 1 : t);
+  const cx = ax + abx * t, cy = ay + aby * t;
+  const dx = px - cx, dy = py - cy;
+  return dx * dx + dy * dy;
+}
+
+/** 处理一帧里所有手的滑动（每只手各一条刀光、各自判定） */
+function processSwipeAndCut(now) {
+  if (State.screen !== 'playing' || State.pausedForHand) return;
+  if (State.fruits.length === 0) {
+    // 没有水果也要更新刀光（否则挥空时看不到刀光）
+    for (let i = 0; i < State.hands.length; i++) processOneSwipe(State.hands[i], now);
+    return;
+  }
+  for (let i = 0; i < State.hands.length; i++) processOneSwipe(State.hands[i], now);
+}
+
+function processOneSwipe(h, now) {
+  const pts = h.points;
+  if (pts.length < 2) return;
+  const cur = pts[pts.length - 1];
+  const prev = pts[pts.length - 2];
+  // 长时间没更新的点（手刚回到画面）不参与连线，避免拉出一道横跨屏幕的刀光
+  if (now - cur.t > CONFIG.SWIPE_POINT_TTL_MS || now - prev.t > CONFIG.SWIPE_POINT_TTL_MS) return;
+
+  // 手势（只伸食指）已经失效 / 手刚丢失时不切，
+  // 防止"握拳 / 出画"瞬间被算成一次挥砍
+  if (!prev.ok || !cur.ok) return;
+
+  const dxs = cur.x - prev.x, dys = cur.y - prev.y;
+  // 距离小于阈值视为抖动，不产生刀光也不判定
+  if (dxs * dxs + dys * dys < CONFIG.SLASH_MIN_DIST * CONFIG.SLASH_MIN_DIST) return;
+
+  // hand.points 里存的是**主画布 CSS 像素**（来自 mapToScreen + 渲染插值），
+  // 游戏物体在逻辑坐标系中 → 这里统一换算成逻辑坐标后再做碰撞检测
+  const a = toWorld(prev.x, prev.y);
+  const b = toWorld(cur.x, cur.y);
+
+  // 刀光笔画（按手分开记录，绘制时再拼）
+  appendSlash(h, a, b, now);
+
+  const minX = a.x < b.x ? a.x : b.x;
+  const maxX = a.x > b.x ? a.x : b.x;
+  const minY = a.y < b.y ? a.y : b.y;
+  const maxY = a.y > b.y ? a.y : b.y;
+
+  // 遍历存活水果，做线段-圆相交检测
+  // ★ 碰撞半径 = 视觉半径 × HIT_RADIUS_SCALE(1.2)：高速挥动 + 识别延迟时判定更宽容
+  for (let i = State.fruits.length - 1; i >= 0; i--) {
+    const f = State.fruits[i];
+    if (f.isSliced) continue;                       // 已被（另一只手）切掉 → 跳过，防重复结算
+    const hitR = f.r * CONFIG.HIT_RADIUS_SCALE;
+
+    // ① 快速剔除：线段包围盒（外扩 hitR）与圆不相交 → 不可能命中，跳过昂贵计算
+    if (maxX + hitR < f.x || minX - hitR > f.x || maxY + hitR < f.y || minY - hitR > f.y) continue;
+    // ② 快速剔除：圆心到线段中点的距离平方远远大于 (半长 + hitR)^2 → 跳过
+    const segLen2 = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
+    const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5;
+    const md2 = (f.x - mx) * (f.x - mx) + (f.y - my) * (f.y - my);
+    const reach = segLen2 * 0.25 + hitR * hitR;
+    if (md2 > reach + segLen2) continue;
+
+    // ③ 精确：点到线段距离平方 < 半径平方（全程不开根号）
+    const d2 = pointToSegmentDist2(f.x, f.y, a.x, a.y, b.x, b.y);
+    if (d2 > hitR * hitR) continue;
+
+    // ★ 切中：立刻打上 isSliced 并移出存活列表，另一只手 / 下一帧都不会再命中
+    f.isSliced = true;
+    State.fruits.splice(i, 1);
+    const abx = b.x - a.x, aby = b.y - a.y;
+    const ab2 = abx * abx + aby * aby;
+    const t = ab2 > 1e-9 ? clamp(((f.x - a.x) * abx + (f.y - a.y) * aby) / ab2, 0, 1) : 0;
+    onFruitCut(f, a.x + abx * t, a.y + aby * t);
+  }
+}
+
+/* 刀光笔画：每只手各自记录一条，控制点按时间衰减绘制 */
+function appendSlash(h, a, b, now) {
+  if (!h.stroke) h.stroke = { pts: [], t: 0 };
+  const s = h.stroke;
+  if (s.pts.length && now - s.t < 180) {
+    if (s.pts.length >= 10) s.pts.shift();  // 控制点数有上限，绘制开销恒定
+    s.pts.push({ x: b.x, y: b.y, t: now });
+  } else {
+    s.pts.length = 0;
+    s.pts.push({ x: a.x, y: a.y, t: now }, { x: b.x, y: b.y, t: now });
+  }
+  s.t = now;
+}
+
+/* =========================================================================
+ * 对象池（★ 性能）
+ *   水果/炸弹、粒子、两半果肉、飘字全部预创建，游戏过程中只做"取出-重置-放回"，
+ *   不 new 任何对象，避免垃圾回收造成的周期性卡顿。
+ * ========================================================================= */
+function createFruitObj() {
+  return { x: 0, y: 0, vx: 0, vy: 0, r: 0, rot: 0, vrot: 0, type: null, born: 0, isSliced: false, token: 0, alive: false };
+}
+// 粒子 / 两半 / 飘字：_busy 标记是否被占用（池里所有对象一开始都是空闲的）
+function createParticleObj() { return { x: 0, y: 0, vx: 0, vy: 0, r: 0, color: '#fff', life: 0, lifeMax: 1, _busy: false }; }
+function createHalfObj() { return { x: 0, y: 0, vx: 0, vy: 0, rot: 0, vrot: 0, r: 0, type: null, cutAngle: 0, side: 1, life: 0, lifeMax: 1, _busy: false }; }
+function createFloatTextObj() { return { text: '', x: 0, y: 0, color: '#fff', size: 24, life: 0, lifeMax: 1, _busy: false }; }
+
+(function initPools() {
+  const f = State.fruitPool;
+  for (let i = 0; i < CONFIG.POOL_FRUIT; i++) { const o = createFruitObj(); o.alive = false; f.push(o); }
+  for (let i = 0; i < CONFIG.POOL_PARTICLE; i++) State.particlePool.push(createParticleObj());
+  for (let i = 0; i < CONFIG.POOL_HALF; i++) State.halfPool.push(createHalfObj());
+  for (let i = 0; i < CONFIG.POOL_FLOAT_TEXT; i++) State.floatTextPool.push(createFloatTextObj());
+  // 各池的轮转游标（非下标属性，不进 length）
+  State.particlePool._next = 0;
+  State.halfPool._next = 0;
+  State.floatTextPool._next = 0;
+})();
+
+/* =========================================================================
+ * 游戏流程
+ * ========================================================================= */
+function startGame() {
+  showScreen('playing');
+  showLostOverlay(false);
+  State.score = 0;
+  State.cutCount = 0;
+  State.spawnCount = 0;
+  State.missCount = 0;
+  State.bombCount = 0;
+  State.fruits = [];
+  State.particles = [];
+  State.floatTexts = [];
+  State.halves = [];
+  // 新一局：递增 token，上一局残留的对象一次性全部失效（无需逐个遍历回收）
+  State.dedupeToken++;
+  for (const h of State.hands) { h.points.length = 0; if (h.stroke) h.stroke.pts.length = 0; }
+  State.timeLeft = CONFIG.GAME_DURATION_MS;
+  State.lastSpawnAt = 0;
+  State.spawnQueue = 0;
+  State.spawnQueueAt = 0;
+  State.gameStartAt = performance.now();
+  State.elapsed = 0;
+  State.pausedForHand = false;
+  State.flashAt = 0;
+}
+
+function endGame() {
+  State.screen = 'end';
+  if (State.score > State.best) {
+    State.best = State.score;
+    try { localStorage.setItem('gfn_best', String(State.best)); } catch (e) { /* ignore */ }
+  }
+  $('end-score').textContent = State.score;
+  $('end-cut').textContent = State.cutCount + ' / ' + State.spawnCount;
+  $('end-best').textContent = '历史最高分：' + State.best;
+  showLostOverlay(false);
+  showScreen('end');
+}
+
+/** 当前难度系数 0~1：前 10 秒最简单，之后线性变难 */
+/**
+ * 难度 0~1：前 10 秒固定 0（慢而稀），之后按 SPAWN_RAMP_SEC 线性爬升，
+ * 到 GAME_DURATION 时正好爬到 1 → 生成间隔由 1.5s 收敛到 0.6s。
+ */
+function difficulty() {
+  // State.elapsed 是毫秒；前 10 秒难度为 0（慢而稀），之后线性爬升，
+  // 60 秒时正好到 1 → 生成间隔 1500ms → 600ms
+  const elapsedSec = State.elapsed / 1000;
+  if (elapsedSec <= 10) return 0;
+  const rampSec = Math.min(CONFIG.SPAWN_RAMP_SEC, CONFIG.GAME_DURATION_MS / 1000 - 10);
+  let d = (elapsedSec - 10) / rampSec;
+  if (d < 0) d = 0;
+  if (d > 1) d = 1;
+  return d;
+}
+
+/** 生成间隔：1.5 秒 → 0.6 秒 */
+function spawnInterval() {
+  const d = difficulty();
+  return CONFIG.SPAWN_MIN_MS + (CONFIG.SPAWN_MAX_MS - CONFIG.SPAWN_MIN_MS) * d;
+}
+
+function maxOnScreen() {
+  return State.lowFps ? CONFIG.FRUIT_MAX_ON_SCREEN_LOW : CONFIG.FRUIT_MAX_ON_SCREEN;
+}
+
+/** 当前炸弹出现比例：前 15 秒为 0，之后从 10% 线性升到 30% */
+function bombRatio() {
+  const sec = State.elapsed / 1000;
+  if (sec < CONFIG.BOMB_START_SEC) return 0;
+  const k = clamp((sec - CONFIG.BOMB_START_SEC) / CONFIG.BOMB_RATIO_RAMP_SEC, 0, 1);
+  return CONFIG.BOMB_RATIO_START + (CONFIG.BOMB_RATIO_END - CONFIG.BOMB_RATIO_START) * k;
+}
+
+/**
+ * 生成一批物品（1~3 个）。
+ * 同一批里后面的物品通过 State.spawnQueue 错开 SPAWN_BATCH_GAP_MS 依次抛出，
+ * 这样"一次生成多个"看起来像连续抛出，而不是同一瞬间叠在一起。
+ */
+function spawnBatch() {
+  const n = Math.round(rand(CONFIG.SPAWN_BATCH_MIN, CONFIG.SPAWN_BATCH_MAX));
+  const room = maxOnScreen() - State.fruits.length;
+  const count = Math.min(n, Math.max(0, room));
+  if (count <= 0) return;
+  spawnFruit();
+  State.spawnQueue = count - 1;
+  State.spawnQueueAt = CONFIG.SPAWN_BATCH_GAP_MS;
+}
+
+/** 取出一个池化对象，放在屏幕底部向上抛出 */
+function spawnFruit() {
+  // ★ 同屏存活总数硬上限 8（低帧率时 5）
+  if (State.fruits.length >= maxOnScreen()) return;
+
+  // 从对象池里找一个空闲槽（token 不是本局的就是空闲的）
+  let f = null;
+  for (let i = 0; i < State.fruitPool.length; i++) {
+    const o = State.fruitPool[i];
+    if (o.token !== State.dedupeToken) { f = o; break; }
+  }
+  if (!f) return;   // 池满（理论上不会发生，同屏上限 8 < 池容量 16）
+
+  const d = difficulty();
+  const { hw, hh } = stageHalf();
+  const r = CONFIG.FRUIT_RADIUS;
+
+  // 同一批物品尽量分散：按已存活数量做错位，避免全部挤在同一列
+  const slotN = Math.max(1, maxOnScreen());
+  const lane = (State.fruits.length % slotN) / slotN;   // 0 ~ 1
+  const x = (-hw * 0.72) + (hw * 1.44) * ((lane + rand(-0.12, 0.12) + 1) % 1);
+
+  // 初速：斜向上，落在屏幕中上部；速度随时间加快
+  const speed = rand(CONFIG.FRUIT_SPEED_MIN, CONFIG.FRUIT_SPEED_MAX) + CONFIG.FRUIT_SPEED_GROWTH * d;
+  const towardCenter = -Math.sign(x || 1);
+  const vx = towardCenter * rand(0.1, 0.45) * speed + rand(-60, 60);
+  const vy = -speed * rand(0.95, 1.12);
+
+  const isBomb = Math.random() < bombRatio();
+  f.alive = true;
+  f.isSliced = false;          // ★ 每次复用都重置切中状态
+  f.token = State.dedupeToken;
+  f.x = x;
+  f.y = hh + r + rand(0, 30);
+  f.vx = vx;
+  f.vy = vy;
+  f.r = r;
+  f.rot = rand(0, Math.PI * 2);
+  f.vrot = rand(-2.5, 2.5);
+  f.type = isBomb ? BOMB_TYPE : pick(FRUIT_TYPES);
+  f.born = State.elapsed;
+
+  State.fruits.push(f);
+  State.spawnCount++;
+}
+
+/** 物品回收：只改 token，对象回到池中复用（避免数组删除带来的移位成本） */
+function recycleFruit(f) {
+  f.token = -1;
+  f.alive = false;
+}
+
+function onFruitCut(f, cx, cy) {
+  if (f.type.isBomb) {
+    // ★ 炸弹：扣分 + 全屏红闪 + 强反馈
+    State.score = Math.max(0, State.score - CONFIG.BOMB_PENALTY);
+    State.bombCount++;
+    State.flashAt = performance.now();
+    addFloatText('-' + CONFIG.BOMB_PENALTY + ' 炸弹！', cx, cy, '#ff4d6d', 34);
+    spawnParticles(cx, cy, ['#ef476f', '#ffd166', '#ffffff'], 26);
+    shake(16);
+    recycleFruit(f);
+    return;
+  }
+  State.score += f.type.score;
+  State.cutCount++;
+  addFloatText('+' + f.type.score, cx, cy, '#ffd166', 30);
+  spawnParticles(cx, cy, paletteOf(f.type), State.lowFps ? CONFIG.PARTICLE_COUNT_LOW : CONFIG.PARTICLE_COUNT);
+  spawnHalves(f, cx, cy);
+  shake(4);
+  recycleFruit(f);
+}
+
+function paletteOf(type) {
+  const map = {
+    '🍉': ['#ff4d6d', '#3ddc84', '#ffd166'],
+    '🍊': ['#ff9f1c', '#ffbf69', '#ffd166'],
+    '🍎': ['#ef233c', '#ffd166', '#8ac926'],
+    '🍋': ['#ffe066', '#ffd166', '#fff3b0'],
+    '🍇': ['#9d4edd', '#c77dff', '#e0aaff'],
+    '🥝': ['#8ac926', '#52b788', '#c8f7c5'],
+    '🍍': ['#ffd166', '#f4a261', '#ffe8a3'],
+  };
+  return map[type.emoji] || ['#ffd166', '#ef476f', '#06d6a0'];
+}
+
+/** 水果裂成两半：两半分别沿垂直于刀线的方向飞出（两半果肉同样来自对象池） */
+function spawnHalves(f, cx, cy) {
+  let cutAngle = 0;
+  for (let i = 0; i < State.hands.length; i++) {
+    const s = State.hands[i].stroke;
+    if (s && s.pts.length >= 2 && performance.now() - s.t < 120) {
+      const p0 = s.pts[s.pts.length - 2];
+      const p1 = s.pts[s.pts.length - 1];
+      cutAngle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+    }
+  }
+  const nx = -Math.sin(cutAngle), ny = Math.cos(cutAngle);
+  for (const side of [-1, 1]) {
+    const h = poolAlloc(State.halfPool);
+    if (!h) break;
+    h.x = f.x; h.y = f.y;
+    h.vx = f.vx * 0.35 + nx * side * rand(120, 260);
+    h.vy = f.vy * 0.25 + ny * side * rand(120, 260) - 80;
+    h.rot = f.rot;
+    h.vrot = f.vrot + side * rand(1.5, 4);
+    h.r = f.r;
+    h.type = f.type;
+    h.cutAngle = cutAngle;
+    h.side = side;
+    h.life = 1.4;
+    h.lifeMax = 1.4;
+    State.halves.push(h);
+  }
+}
+
+/* ---------- 对象池 ----------
+ * 所有会频繁创建/销毁的东西（粒子、飘字、两半）都从预分配的池里取，
+ * 用 _busy 标记占用状态，死亡时只把 _busy 置回 false，绝不 new/GC。
+ * 取用时用轮转游标，避免每次都从数组头扫描。
+ */
+function poolAlloc(pool) {
+  const n = pool.length;
+  for (let i = 0; i < n; i++) {
+    const idx = (pool._next + i) % n;
+    const o = pool[idx];
+    if (!o._busy) {
+      o._busy = true;
+      pool._next = (idx + 1) % n;
+      return o;
+    }
+  }
+  return null; // 池满：直接放弃这个特效（性能优先）
+}
+function poolFree(pool, o) { o._busy = false; }
+
+/** 切中飞溅粒子：数量受 effectsScale（低帧自动降级）控制 */
+function spawnParticles(x, y, colors, count) {
+  const n = Math.round(count * State.effectsScale);
+  for (let i = 0; i < n; i++) {
+    const p = poolAlloc(State.particlePool);
+    if (!p) break;
+    const ang = rand(0, Math.PI * 2);
+    const spd = rand(90, 520);
+    p.x = x;
+    p.y = y;
+    p.vx = Math.cos(ang) * spd;
+    p.vy = Math.sin(ang) * spd - 60;
+    p.r = rand(3, 9);
+    p.color = colors[(Math.random() * colors.length) | 0];
+    p.life = rand(0.35, 0.85) * 1000;
+    p.lifeMax = p.life;
+    State.particles.push(p);
+  }
+}
+
+function addFloatText(text, x, y, color, size) {
+  const t = poolAlloc(State.floatTextPool);
+  if (!t) return;
+  t.text = text;
+  t.x = x; t.y = y;
+  t.color = color;
+  t.size = size || 24;
+  t.life = CONFIG.FLOAT_TEXT_MS;
+  t.lifeMax = CONFIG.FLOAT_TEXT_MS;
+  State.floatTexts.push(t);
+}
+
+let shakeAmount = 0;
+function shake(v) { shakeAmount = Math.max(shakeAmount, v); }
+
+/* =========================================================================
+ * 主循环（requestAnimationFrame 独立于识别帧率）
+ * ========================================================================= */
+let lastFrame = performance.now();
+let prevPlaying = false;
+
+function tick(now) {
+  const dt = clamp((now - lastFrame) / 1000, 0, 0.05) * CONFIG.TIME_SCALE;
+  lastFrame = now;
+
+  measureFps(dt);
+
+  // ① 光标平滑：把每只手的的光标朝"最新识别坐标"插值推进，并记录平滑后的轨迹
+  for (let i = 0; i < State.hands.length; i++) updateRenderTip(State.hands[i], dt, now);
+
+  // ② 切中判定：每只手用自己平滑后的轨迹做"末两点线段"与水果圆求交（与渲染同频）
+  processSwipeAndCut(now);
+
+  // 手丢失容错与渐隐
+  updateHandFade(now);
+
+  // 教学页 UI
+  if (State.screen === 'tutorial') updateTutorialUI(now);
+
+  // 游戏逻辑
+  if (State.screen === 'playing') {
+    updateGame(dt, now);
+  }
+
+  // 特效（各屏幕都推进，保证切完水果后动画顺滑）
+  updateEffects(dt);
+
+  // 绘制
+  draw(now, dt);
+
+  requestAnimationFrame(tick);
+}
+
+function measureFps(dt) {
+  if (dt <= 0) return;
+  const inst = 1 / dt;
+  State.fpsSamples.push(inst);
+  if (State.fpsSamples.length > 90) State.fpsSamples.shift();
+  let sum = 0;
+  for (let i = 0; i < State.fpsSamples.length; i++) sum += State.fpsSamples[i];
+  const avg = sum / State.fpsSamples.length;
+  State.fps = avg;
+
+  const now = performance.now();
+  if (!State.lowFps && avg < CONFIG.LOW_FPS_THRESHOLD) {
+    if (!State.lowFpsSince) State.lowFpsSince = now;
+    if (now - State.lowFpsSince > CONFIG.LOW_FPS_CONFIRM_SEC * 1000) {
+      State.lowFps = true;
+      State.effectsScale = 0.45;   // 降级：粒子减半、同屏水果数减少
+    }
+  } else if (State.lowFps && avg > CONFIG.RECOVER_FPS_THRESHOLD) {
+    State.lowFps = false;
+    State.effectsScale = 1;
+    State.lowFpsSince = 0;
+  } else if (avg >= CONFIG.LOW_FPS_THRESHOLD) {
+    State.lowFpsSince = 0;
+  }
+}
+
+function updateHandFade(now) {
+  // 每只手的渐隐各算各的（一只手还在、另一只手出画时，只渐隐出画的那条刀光）
+  for (let i = 0; i < State.hands.length; i++) {
+    const h = State.hands[i];
+    if (h.present) { h.fade = 1; continue; }
+    if (!h.lostAt) { h.fade = 0; continue; }
+    h.fade = clamp(1 - (now - h.lostAt) / CONFIG.TIP_FADE_MS, 0, 1);
+  }
+  State.tipFade = Math.max(State.hands[0].fade, State.hands[1].fade);
+
+  // 所有手都丢失超过 2 秒 → 暂停并提示
+  if (!State.handPresent && State.handLostAt) {
+    const lost = now - State.handLostAt;
+    if (State.screen === 'playing' && lost > CONFIG.HAND_LOST_PAUSE_MS && !State.pausedForHand) {
+      State.pausedForHand = true;
+      showLostOverlay(true);
+    }
+  } else if (State.screen === 'playing' && State.pausedForHand && State.handPresent) {
+    State.pausedForHand = false;
+    showLostOverlay(false);
+  }
+}
+
+function updateTutorialUI(now) {
+  const g = tutorialHand();
+  const hintEl = $('tutorial-hint');
+  const pct = clamp(State.tutorialHold / CONFIG.TUTORIAL_HOLD_MS, 0, 1) * 100;
+  $('tutorial-bar').style.width = pct.toFixed(1) + '%';
+
+  if (!g) {
+    hintEl.className = 'hint';
+    hintEl.textContent = '没有检测到手，请把手举到摄像头前（光线要充足）';
+    $('tutorial-bar-label').textContent = '保持手势 1 秒即可开始';
+    return;
+  }
+  if (g.stableOk) {
+    hintEl.className = 'hint good';
+    hintEl.textContent = '✓ 手势正确 —— 保持住！';
+    $('tutorial-bar-label').textContent = State.tutorialHold > 60
+      ? '保持手势 ' + ((CONFIG.TUTORIAL_HOLD_MS - State.tutorialHold) / 1000).toFixed(1) + ' 秒即可开始'
+      : '保持手势 1 秒即可开始';
+  } else {
+    const st = g.rawState || g.stableState;
+    hintEl.className = 'hint bad';
+    hintEl.textContent = '✗ ' + (st && st.reason ? st.reason : '请只伸出食指');
+    $('tutorial-bar-label').textContent = '保持手势 1 秒即可开始';
+  }
+}
+
+function updateGame(dt, now) {
+  // 暂停判断（所有手丢失 > 2 秒暂停计时）
+  if (State.pausedForHand) { prevPlaying = false; return; }
+
+  State.elapsed += dt * 1000;
+  State.timeLeft -= dt * 1000;
+  if (State.timeLeft <= 0) {
+    State.timeLeft = 0;
+    endGame();
+    return;
+  }
+
+  // ★ 生成：每隔 spawnInterval() 抛出一批（1~3 个），同屏存活总数不超过 FRUIT_MAX_ON_SCREEN
+  if (State.elapsed - State.lastSpawnAt >= Math.max(spawnInterval(), State.elapsed < CONFIG.SPAWN_FIRST_DELAY_MS ? CONFIG.SPAWN_FIRST_DELAY_MS : 0)) {
+    State.lastSpawnAt = State.elapsed;
+    spawnBatch();
+  }
+  // 同一批里的后续物品错开一点时间抛出
+  if (State.spawnQueue > 0) {
+    State.spawnQueueAt -= dt * 1000;
+    if (State.spawnQueueAt <= 0) {
+      State.spawnQueue--;
+      if (State.fruits.length >= maxOnScreen()) State.spawnQueue = 0;
+      else { spawnFruit(); State.spawnQueueAt = CONFIG.SPAWN_BATCH_GAP_MS; }
+    }
+  }
+
+  // 水果物理（倒序遍历，方便删除出屏的物品并回收进对象池）
+  const { hw, hh } = stageHalf();
+  const g = CONFIG.FRUIT_GRAVITY;
+  for (let i = State.fruits.length - 1; i >= 0; i--) {
+    const f = State.fruits[i];
+    f.vy += g * dt;
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    f.rot += f.vrot * dt;
+
+    // ★ 掉出屏幕上下方 → 立即回收进对象池（不等 life 结束，减少同屏对象数）
+    if ((f.y - f.r > hh + 40 && f.vy > 0) || f.y + f.r < -hh - 200) {
+      State.fruits.splice(i, 1);
+      if (f.y > 0 && !f.type.isBomb) {
+        State.missCount++;
+        addFloatText('漏掉了', clamp(f.x, -hw + 60, hw - 60), hh - 60, '#9aa0d8', 18);
+      }
+      recycleFruit(f);
+      continue;
+    }
+    // 左右边界反弹
+    if (f.x < -hw + f.r && f.vx < 0) { f.x = -hw + f.r; f.vx *= -0.8; }
+    if (f.x > hw - f.r && f.vx > 0) { f.x = hw - f.r; f.vx *= -0.8; }
+  }
+}
+
+function updateEffects(dt) {
+  // 粒子
+  for (let i = State.particles.length - 1; i >= 0; i--) {
+    const p = State.particles[i];
+    p.vy += 900 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.99;
+    p.life -= dt;
+    if (p.life <= 0) { State.particles.splice(i, 1); p._busy = false; }
+  }
+  // 飘字
+  for (let i = State.floatTexts.length - 1; i >= 0; i--) {
+    const t = State.floatTexts[i];
+    t.life -= dt * 1000;
+    t.y -= 60 * dt;
+    if (t.life <= 0) { State.floatTexts.splice(i, 1); t._busy = false; }
+  }
+  // 两半果肉
+  for (let i = State.halves.length - 1; i >= 0; i--) {
+    const h = State.halves[i];
+    h.vy += CONFIG.FRUIT_GRAVITY * 0.8 * dt;
+    h.x += h.vx * dt;
+    h.y += h.vy * dt;
+    h.rot += h.vrot * dt;
+    h.life -= dt;
+    if (h.life <= 0) { State.halves.splice(i, 1); h._busy = false; }
+  }
+  // 震屏衰减
+  if (shakeAmount > 0) shakeAmount = Math.max(0, shakeAmount - dt * 60);
+}
+
+/* =========================================================================
+ * 绘制
+ * ========================================================================= */
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+
+function draw(now, dt) {
+  const { w, h, dpr } = View;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  // 震屏
+  let sx = 0, sy = 0;
+  if (shakeAmount > 0.2) {
+    sx = (Math.random() - 0.5) * shakeAmount;
+    sy = (Math.random() - 0.5) * shakeAmount;
+  }
+
+  ctx.save();
+  ctx.translate(View.ox + sx, View.oy + sy);
+  ctx.scale(View.scale, View.scale);
+
+  drawHalves();
+  drawFruits();
+  drawParticles();
+  drawSlashTrails(now);
+  drawFloatTexts();
+
+  ctx.restore();
+
+  // 指尖光标（屏幕坐标，不受震屏影响，更准确）
+  for (let i = 0; i < State.hands.length; i++) drawCursor(State.hands[i], now);
+
+  // 炸弹红闪 + HUD
+  drawFlash(now);
+  if (State.screen === 'playing' || State.screen === 'end') drawHUD();
+}
+
+function roundRect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+/** 水果 / 炸弹：底色圆 + emoji（不逐帧建渐变，省 CPU） */
+function drawFruits() {
+  const fruits = State.fruits;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < fruits.length; i++) {
+    const f = fruits[i];
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.rot);
+    // 危险光圈：炸弹有红色描边，一眼区分
+    if (f.type.isBomb) {
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r * 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239,71,111,.22)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,77,109,.85)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.font = Math.round(f.r * 2) + 'px ' + EMOJI_FONT;
+    ctx.fillText(f.type.emoji, 0, f.r * 0.08);
+    ctx.restore();
+  }
+}
+
+/** 两半果肉：裁剪 emoji 的一半 + 白色切面 */
+function drawHalves() {
+  const halves = State.halves;
+  for (let i = 0; i < halves.length; i++) {
+    const h = halves[i];
+    const alpha = clamp(h.life / (h.lifeMax * 0.4), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.rot);
+    ctx.beginPath();
+    if (h.side === 1) ctx.rect(-h.r * 1.2, -h.r * 1.2, h.r * 2.4, h.r * 1.2);
+    else ctx.rect(-h.r * 1.2, 0, h.r * 2.4, h.r * 1.2);
+    ctx.clip();
+    ctx.font = Math.round(h.r * 2) + 'px ' + EMOJI_FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(h.type.emoji, 0, h.r * 0.08);
+    ctx.restore();
+
+    // 切面
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.rot);
+    ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-h.r * 0.95, 0);
+    ctx.lineTo(h.r * 0.95, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawParticles() {
+  const ps = State.particles;
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i];
+    const a = clamp(p.life / p.lifeMax, 0, 1);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * (0.5 + a * 0.5), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * 刀光拖尾（每只手一条）：
+ *   轨迹点直接 lineTo / quadraticCurveTo 连接，不用 shadowBlur 模糊（性能开销最大的一项），
+ *   用"双层描边"模拟发光：外层宽而透明，内层细而亮。
+ */
+function drawSlashTrails(now) {
+  for (let k = 0; k < State.hands.length; k++) {
+    const h = State.hands[k];
+    const pts = h.points;
+    if (pts.length < 2 || h.fade <= 0.02) continue;
+
+    // 手丢失时整体变淡
+    ctx.save();
+    ctx.globalAlpha = h.fade;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 外层柔光（一条路径一次 stroke）
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!p.ok) { started = false; continue; }
+      const w = toWorld(p.x, p.y);
+      if (!started) { ctx.moveTo(w.x, w.y); started = true; }
+      else ctx.lineTo(w.x, w.y);
+    }
+    ctx.strokeStyle = 'rgba(150,225,255,.22)';
+    ctx.lineWidth = CONFIG.TRAIL_MAX_WIDTH;
+    ctx.stroke();
+
+    // 内层亮线（同样路径，再 stroke 一次，更细更亮）
+    ctx.strokeStyle = 'rgba(235,250,255,.8)';
+    ctx.lineWidth = CONFIG.TRAIL_MIN_WIDTH + 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawFloatTexts() {
+  const ts = State.floatTexts;
+  for (let i = 0; i < ts.length; i++) {
+    const t = ts[i];
+    const k = 1 - t.life / t.lifeMax;
+    const a = clamp(t.life / (t.lifeMax * 0.5), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = '800 ' + Math.round(t.size * (1 + k * 0.25)) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = t.color;
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeText(t.text, t.x, t.y);
+    ctx.fillText(t.text, t.x, t.y);
+    ctx.restore();
+  }
+}
+
+/**
+ * 指尖光标：白色圆环 + 中心点；手丢失时渐隐；手势不合法时变红变小。
+ * 位置直接用 hand.renderTip（渲染插值后的 CSS 像素），与刀光 / 切中判定同源。
+ */
+function drawCursor(h, now) {
+  if (!h.renderTip) return;
+  if (h.fade <= 0.01) return;
+  const ok = h.present && h.renderOk;
+  const px = h.renderTip.x;
+  const py = h.renderTip.y;
+  const ringR = 16 * (ok ? 1 : 0.82);
+
+  ctx.save();
+  ctx.globalAlpha = h.fade;
+  // 圆环
+  ctx.beginPath();
+  ctx.arc(px, py, ringR, 0, Math.PI * 2);
+  ctx.strokeStyle = ok ? 'rgba(255,255,255,.95)' : 'rgba(255,170,180,.9)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // 旋转刻度弧（提示当前手势有效）
+  if (ok) {
+    const a0 = (now / 400 + (h.side === 'L' ? Math.PI : 0)) % (Math.PI * 2);
+    ctx.beginPath();
+    ctx.arc(px, py, ringR + 5, a0, a0 + Math.PI * 0.6);
+    ctx.strokeStyle = 'rgba(6,214,160,.85)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
+  // 中心点
+  ctx.beginPath();
+  ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = ok ? '#ffffff' : 'rgba(255,200,205,.95)';
+  ctx.fill();
+
+  // 只有起刀的一瞬间标灵敏度，避免两只手每次都写字
+  if (h.side === 'R') {
+    ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('灵敏度 ' + CONFIG.SENSITIVITY.toFixed(1), px + ringR + 8, py + ringR + 6);
+  }
+  ctx.restore();
+}
+
+/** 切中炸弹：全屏红闪 */
+function drawFlash(now) {
+  if (!State.flashAt) return;
+  const k = 1 - (now - State.flashAt) / CONFIG.BOMB_FLASH_MS;
+  if (k <= 0) { State.flashAt = 0; return; }
+  ctx.save();
+  ctx.globalAlpha = k * 0.55;
+  ctx.fillStyle = '#ff2d55';
+  ctx.fillRect(0, 0, View.w, View.h);
+  ctx.restore();
+}
+
+/* ---------- HUD ---------- */
+function drawHUD() {
+  const { w } = View;
+  const playing = State.screen === 'playing';
+  const secs = Math.ceil(State.timeLeft / 1000);
+
+  ctx.save();
+  // 顶部渐隐遮罩，提高可读性
+  const g = ctx.createLinearGradient(0, 0, 0, 110);
+  g.addColorStop(0, 'rgba(6,8,20,.72)');
+  g.addColorStop(1, 'rgba(6,8,20,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, 110);
+
+  ctx.textBaseline = 'middle';
+  // 得分
+  ctx.textAlign = 'left';
+  ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.fillText('得分', 24, 26);
+  ctx.font = '800 40px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText(String(State.score), 24, 58);
+
+  // 时间（居中）
+  ctx.textAlign = 'center';
+  const urgent = playing && secs <= 10;
+  ctx.font = '800 46px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = urgent ? '#ef476f' : '#ffffff';
+  ctx.fillText(playing ? String(secs) : '0', w / 2, 46);
+  ctx.font = '500 13px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.fillText('秒', w / 2, 74);
+
+  // 右侧：切中 / 漏掉
+  ctx.textAlign = 'right';
+  ctx.font = '600 14px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.fillText('切中 / 漏掉', w - 24, 26);
+  ctx.font = '800 30px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = '#06d6a0';
+  ctx.fillText(State.cutCount + ' / ' + State.missCount, w - 24, 56);
+
+  // 时间条
+  const pct = clamp(State.timeLeft / CONFIG.GAME_DURATION_MS, 0, 1);
+  const barW = Math.min(w * 0.5, 420);
+  const bx = (w - barW) / 2;
+  ctx.fillStyle = 'rgba(255,255,255,.12)';
+  roundRect(ctx, bx, 92, barW, 6, 3);
+  ctx.fill();
+  const tg = ctx.createLinearGradient(bx, 0, bx + barW, 0);
+  tg.addColorStop(0, urgent ? '#ef476f' : '#06d6a0');
+  tg.addColorStop(1, urgent ? '#ff9f1c' : '#ffd166');
+  ctx.fillStyle = tg;
+  roundRect(ctx, bx, 92, Math.max(0, barW * pct), 6, 3);
+  ctx.fill();
+
+  if (playing) {
+    // 手势状态角标：双手时显示"每只手的独立判定"
+    ctx.textAlign = 'left';
+    ctx.font = '600 13px "PingFang SC","Microsoft YaHei",sans-serif';
+    const parts = [];
+    for (const h of State.hands) {
+      if (!h.present) continue;
+      const name = State.handCount > 1 ? (h.side === 'L' ? '左手' : '右手') : '手';
+      let st;
+      if (h.stableOk) st = '食指就绪';
+      else st = (h.rawState && h.rawState.reason) ? h.rawState.reason : '手势不合法';
+      parts.push(name + '：' + st);
+    }
+    let label;
+    if (!parts.length) { label = '● 未检测到手'; ctx.fillStyle = 'rgba(255,150,160,.9)'; }
+    else {
+      label = '● ' + parts.join('　|　');
+      const allOk = State.hands.every((h) => !h.present || h.stableOk);
+      ctx.fillStyle = allOk ? 'rgba(6,214,160,.9)' : 'rgba(255,190,120,.95)';
+    }
+    ctx.fillText(label, 24, 86);
+
+    if (State.lowFps) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,209,102,.8)';
+      ctx.fillText('性能模式：' + Math.round(State.fps) + ' fps', w - 24, 86);
+    }
+  }
+
+  if (playing && !State.handPresent) {
+    ctx.textAlign = 'center';
+    ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.fillText('请把手放回摄像头画面', w / 2, View.h - 32);
+  }
+  // 右下角标注实际采集参数，方便确认是否跑在 640×480 @30fps
+  if (State.cameraInfo) {
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.45)';
+    ctx.fillText(State.cameraInfo, View.w - 16, View.h - 6);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/* =========================================================================
+ * 启动流程与按钮绑定
+ * ========================================================================= */
+/**
+ * 进入全屏。必须由用户点击触发（浏览器安全策略）。
+ * 优先 Standard Fullscreen（游戏页容器），失败再尝试 webkit 前缀。
+ * 注意：如果当前页面被嵌入在 iframe 里，还需要父页面的 allow="fullscreen" 才可能生效，
+ * 否则会静默失败 —— 这种情况请改用 F11，或把 html 文件用 Chrome 直接双击打开。
+ */
+async function requestFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (document.fullscreenElement) return true;
+    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+$('btn-fullscreen').addEventListener('click', async () => {
+  const ok = await requestFullscreen();
+  if (!ok) {
+    const btn = $('btn-fullscreen');
+    btn.textContent = '无法进入全屏，请按 F11';
+    setTimeout(() => { btn.textContent = '全屏游玩'; }, 2500);
+  }
+});
+
+// 退出全屏 → 自动重新计算画布尺寸，保证铺满
+document.addEventListener('fullscreenchange', () => {
+  resizeCanvas();
+});
+
+$('btn-start').addEventListener('click', async () => {
+  $('btn-start').disabled = true;
+  // 先尝试全屏（在点击手势内调用），失败也不影响游戏继续
+  await requestFullscreen();
+  try {
+    await initHandsAndCamera();
+  } catch (e) {
+    showError('启动失败：' + (e && e.message ? e.message : e));
+  } finally {
+    $('btn-start').disabled = false;
+  }
+});
+
+$('btn-retry').addEventListener('click', async () => {
+  $('btn-retry').disabled = true;
+  $('btn-retry').textContent = '正在重试…';
+  try {
+    // 重新开始时释放旧的 hands / 视频，避免资源泄漏
+    if (hands) { try { hands.close(); } catch (e) {} hands = null; }
+    if (videoEl && videoEl.srcObject) {
+      videoEl.srcObject.getTracks().forEach((t) => t.stop());
+      videoEl.srcObject = null;
+    }
+    State.ready = false;
+    mpLoopRunning = false;
+    await initHandsAndCamera();
+  } catch (e) {
+    showError('重试失败：' + (e && e.message ? e.message : e));
+  } finally {
+    $('btn-retry').disabled = false;
+    $('btn-retry').textContent = '重新尝试';
+  }
+});
+
+$('btn-again').addEventListener('click', () => {
+  if (!State.ready) { showError('摄像头或识别模型未就绪，请重新加载页面。'); return; }
+  // 重新玩前把手势进度清零
+  startTutorial();
+  // 直接进游戏（手势教学已经掌握），但仍保留到游戏中的合法手势保护
+  startGame();
+});
+
+$('btn-restart-camera').addEventListener('click', () => {
+  if (!State.ready) { showError('摄像头或识别模型未就绪，请重新加载页面。'); return; }
+  State.tutorialHold = 0;
+  State.tutorialFailSince = 0;
+  showScreen('tutorial');
+  startTutorial();
+});
+
+// 窗口失焦时清除键盘焦点造成的误操作（无键盘操作，可忽略）
+document.addEventListener('visibilitychange', () => {
+  // 切后台回来时重置帧计时，避免 dt 过大跳变
+  lastFrame = performance.now();
+});
+
+/* =========================================================================
+ * 手机端兜底：从后台切回来 / 触摸一下屏幕 时，确保视频与识别循环是活的
+ *   （iOS Safari 与部分安卓浏览器会在呼出权限框、切 App 后暂停 video 解码，
+ *    表现为"能开始但看不到光标"，这里在用户手势里把它重新拉起来）
+ * ========================================================================= */
+function reviveCamera() {
+  try {
+    if (videoEl && videoEl.paused && videoEl.srcObject) {
+      const p = videoEl.play();
+      if (p && p.catch) p.catch(() => {});
+    }
+  } catch (e) { /* 忽略 */ }
+  if (!State.ready) return;               // 还没初始化，交给启动流程
+  if (State.screen === 'playing' || State.screen === 'tutorial') {
+    if (!mpLoopRunning) startDetectionLoop();
+  }
+  lastFrame = performance.now();
+}
+document.addEventListener('pointerdown', reviveCamera, { passive: true });
+document.addEventListener('touchstart', reviveCamera, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) reviveCamera();
+});
+
+/* 初始化 */
+/* =========================================================================
+ * 键盘微调灵敏度（← / →，或 - / =），游戏中与教学页随时可调
+ * ========================================================================= */
+window.addEventListener('keydown', (e) => {
+  let delta = 0;
+  if (e.key === 'ArrowRight' || e.key === '=' || e.key === '+') delta = 1;
+  else if (e.key === 'ArrowLeft' || e.key === '-' || e.key === '_') delta = -1;
+  else return;
+  e.preventDefault();
+  CONFIG.SENSITIVITY = clamp(
+    Math.round((CONFIG.SENSITIVITY + delta * CONFIG.SENSITIVITY_STEP) * 10) / 10,
+    CONFIG.SENSITIVITY_MIN,
+    CONFIG.SENSITIVITY_MAX
+  );
+  // 灵敏度变了：清空所有手的轨迹，避免新旧坐标系连线拉出一道长条纹
+  for (let i = 0; i < State.hands.length; i++) {
+    State.hands[i].points.length = 0;
+    State.hands[i].stroke = null;
+  }
+});
+
+resizeCanvas();
+showScreen('start');
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
