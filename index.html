@@ -4,4 +4,1590 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>摄像头手势切水果</title>
-<!-- 通道校验：探针A -->
+<style>
+  :root {
+    --bg0: #0b1024;
+    --bg1: #1c1147;
+    --accent: #ffd166;
+    --accent2: #06d6a0;
+    --danger: #ef476f;
+    --panel: rgba(255, 255, 255, 0.08);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: radial-gradient(1200px 800px at 50% -10%, #2a1d63 0%, var(--bg1) 40%, var(--bg0) 100%);
+    color: #f5f6ff;
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  #game {
+    position: fixed; inset: 0;
+    width: 100vw; height: 100vh;
+    display: block; z-index: 1;
+    will-change: transform;
+  }
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(6, 8, 20, 0.55);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .hidden { display: none !important; }
+  #game { pointer-events: none; touch-action: none; }
+  .overlay { overflow: auto; padding: 16px 0; }
+  .panel {
+    width: min(640px, 92vw);
+    padding: 34px 38px;
+    border-radius: 24px;
+    background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04));
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: 0 24px 80px rgba(0,0,0,.5);
+    text-align: center;
+  }
+  .panel h1 {
+    margin: 0 0 8px; font-size: clamp(28px, 4.6vw, 46px);
+    letter-spacing: 2px;
+    background: linear-gradient(90deg, #ffd166, #ef476f, #06d6a0);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .panel h2 { margin: 0 0 14px; font-size: 26px; }
+  .panel p { color: #cfd3ff; line-height: 1.75; margin: 8px 0; font-size: 15px; }
+  .small { font-size: 13px; color: #9aa0d8 !important; }
+  .btn {
+    margin-top: 22px;
+    padding: 14px 44px;
+    font-size: 19px; font-weight: 700; letter-spacing: 2px;
+    color: #1a1033; cursor: pointer;
+    border: none; border-radius: 999px;
+    background: linear-gradient(135deg, #ffd166, #ff9f1c);
+    box-shadow: 0 10px 30px rgba(255, 159, 28, .35);
+    transition: transform .12s ease, box-shadow .12s ease;
+    font-family: inherit;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(255, 159, 28, .5); }
+  .btn:active { transform: translateY(1px); }
+  .btn.ghost {
+    background: transparent; color: #e6e8ff;
+    border: 2px solid rgba(255,255,255,.35);
+    box-shadow: none; font-size: 15px; padding: 10px 26px; margin-top: 14px;
+  }
+  .btn:disabled { opacity: .55; cursor: progress; transform: none; }
+  .tutorial { display: flex; gap: 28px; align-items: center; text-align: left; }
+  .gesture-art {
+    flex: 0 0 170px; height: 210px;
+    border-radius: 18px;
+    background: rgba(0,0,0,.25);
+    border: 1px solid rgba(255,255,255,.14);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .gesture-art svg { width: 140px; height: 180px; }
+  .tutorial-body { flex: 1; min-width: 0; }
+  .hint {
+    margin-top: 14px; min-height: 46px;
+    padding: 12px 14px; border-radius: 12px;
+    font-size: 15px; line-height: 1.5;
+    background: rgba(255,255,255,.07);
+    border-left: 4px solid var(--accent);
+  }
+  .hint.bad { border-left-color: var(--danger); color: #ffd0dc; }
+  .hint.good { border-left-color: var(--accent2); color: #c6ffe8; }
+  .bar-wrap {
+    margin-top: 14px; height: 14px; border-radius: 999px;
+    background: rgba(255,255,255,.12); overflow: hidden;
+  }
+  .bar {
+    height: 100%; width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #06d6a0, #ffd166);
+    transition: width .08s linear;
+  }
+  .bar-label { margin-top: 8px; font-size: 13px; color: #9aa0d8; }
+  .stats { display: flex; gap: 14px; justify-content: center; margin: 22px 0 6px; }
+  .stat {
+    flex: 1; padding: 16px 8px; border-radius: 16px;
+    background: rgba(255,255,255,.07);
+    border: 1px solid rgba(255,255,255,.12);
+  }
+  .stat .v { font-size: 34px; font-weight: 800; color: var(--accent); line-height: 1.1; }
+  .stat .k { font-size: 13px; color: #9aa0d8; margin-top: 4px; }
+  .error-box { border-left: 4px solid var(--danger); background: rgba(239,71,111,.12); }
+  .loading-dots::after { content: ''; animation: dots 1.2s steps(4, end) infinite; }
+  @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+  @media (max-width: 760px) {
+    .panel { padding: 22px 18px; border-radius: 18px; width: 100%; max-width: 560px; }
+    .panel h1 { font-size: 28px; letter-spacing: 1px; }
+    .panel h2 { font-size: 21px; }
+    .panel p { font-size: 14px; line-height: 1.65; }
+    .btn { padding: 13px 30px; font-size: 17px; margin-top: 16px; }
+    .btn.ghost { padding: 10px 20px; font-size: 14px; }
+    .tutorial { flex-direction: column; gap: 12px; text-align: center; }
+    .gesture-art { flex: 0 0 auto; height: 128px; width: 148px; }
+    .gesture-art svg { width: 96px; height: 112px; }
+    .hint { min-height: 0; font-size: 14px; padding: 10px 12px; }
+    .stats { gap: 10px; margin: 14px 0 4px; }
+    .stat { padding: 12px 6px; }
+    .stat .v { font-size: 26px; }
+  }
+  @media (max-height: 460px) {
+    .overlay { align-items: flex-start; }
+    .panel { padding: 14px 16px; }
+    .panel h1 { font-size: 22px; margin-bottom: 2px; }
+    .panel p { margin: 4px 0; font-size: 13px; }
+    .btn { margin-top: 10px; padding: 10px 26px; font-size: 15px; }
+    .gesture-art { display: none; }
+    .hint { min-height: 0; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div class="overlay" id="screen-start">
+  <div class="panel">
+    <h1>手势切水果</h1>
+    <p>不用鼠标、不用触屏 —— 只伸出食指，对着摄像头挥一挥手，把飞起来的水果切开。</p>
+    <p class="small">摄像头画面只在本机浏览器内处理，不会上传。建议在光线充足、背景简洁的环境下玩。</p>
+    <p class="small">游戏中按 <b>← / →</b> 方向键可以微调手感灵敏度（默认 1.6）：画面够不着边角就调大，太飘就调小。</p>
+    <button class="btn" id="btn-start">开 始</button>
+    <br />
+    <button class="btn ghost" id="btn-fullscreen">全屏游玩</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-loading">
+  <div class="panel">
+    <h2>正在准备<span class="loading-dots"></span></h2>
+    <p id="loading-text">正在请求摄像头权限并加载手部识别模型</p>
+    <p class="small">首次加载需要从 CDN 下载 MediaPipe 模型，请稍等几秒。</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-error">
+  <div class="panel">
+    <h2>出错了</h2>
+    <div class="hint bad error-box" id="error-text"></div>
+    <button class="btn" id="btn-retry">重新尝试</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-tutorial">
+  <div class="panel">
+    <h2>先学会手势</h2>
+    <div class="tutorial">
+      <div class="gesture-art">
+        <svg viewBox="0 0 140 180" xmlns="http://www.w3.org/2000/svg">
+          <g fill="none" stroke="#ffd166" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="62" y1="98" x2="62" y2="34" />
+            <path d="M78 96 q14 -2 16 12 q0 14 -16 12" />
+            <path d="M92 100 q14 0 14 12 q0 12 -14 12" />
+            <path d="M104 110 q12 2 12 14 q0 10 -12 10" />
+            <path d="M44 104 q-16 6 -12 22 q4 14 18 12" />
+            <path d="M44 118 q0 -22 18 -22 h30 q18 0 18 22 v24 q0 22 -22 22 h-22 q-22 0 -22 -22 z" />
+          </g>
+          <g fill="#ffd166">
+            <circle cx="62" cy="26" r="6" />
+          </g>
+        </svg>
+      </div>
+      <div class="tutorial-body">
+        <p style="font-size:17px;color:#fff;margin-top:0;"><b>请只伸出食指，对准摄像头</b></p>
+        <p>掌心朝向摄像头，其他手指自然握拳。距离摄像头约一臂远。</p>
+        <div class="hint" id="tutorial-hint">把右手举到摄像头前……</div>
+        <div class="bar-wrap"><div class="bar" id="tutorial-bar"></div></div>
+        <div class="bar-label" id="tutorial-bar-label">保持手势 1 秒即可开始</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-end">
+  <div class="panel">
+    <h2>时间到！</h2>
+    <div class="stats">
+      <div class="stat"><div class="v" id="end-score">0</div><div class="k">得分</div></div>
+      <div class="stat"><div class="v" id="end-cut">0</div><div class="k">切中 / 出现</div></div>
+    </div>
+    <p class="small" id="end-best">历史最高分：0</p>
+    <button class="btn" id="btn-again">再玩一次</button>
+    <br />
+    <button class="btn ghost" id="btn-restart-camera">重新校准手势</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-lost">
+  <div class="panel">
+    <h2>请把手放回摄像头画面</h2>
+    <p>游戏已暂停，检测到你的手后会继续计时。</p>
+  </div>
+</div>
+
+<video id="cam-probe" playsinline muted autoplay aria-hidden="true"
+       style="position:fixed;left:-4px;bottom:-4px;width:1px;height:1px;opacity:0.01;pointer-events:none;z-index:-1;"></video>
+
+<script>
+/* =========================================================================
+ * CONFIG —— 所有可调参数集中在这里
+ * ========================================================================= */
+const CONFIG = {
+  MODEL_CDN: [
+    'https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/',
+    'https://unpkg.com/@mediapipe/hands@0.4.1675469240/',
+    'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+  ],
+  CDN_FALLBACKS: [
+    'https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/',
+    'https://unpkg.com/@mediapipe/hands@0.4.1675469240/',
+    'https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+  ],
+  CAMERA_CDN: [
+    'https://registry.npmmirror.com/@mediapipe/camera_utils/0.3.1675466862/files/',
+    'https://unpkg.com/@mediapipe/camera_utils@0.3.1675466862/',
+    'https://fastly.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/',
+  ],
+  MODEL_COMPLEXITY: 0,
+  MAX_NUM_HANDS: 2,
+  MIN_DETECTION_CONFIDENCE: 0.6,
+  MIN_TRACKING_CONFIDENCE: 0.5,
+  DETECT_FPS_TARGET: 20,
+  VIDEO_W: 640,
+  VIDEO_H: 480,
+  CAMERA_FPS: 30,
+  SMOOTHING_FACTOR: 0.4,
+  SMOOTHING_FACTOR_MIN: 0.15,
+  SMOOTHING_FACTOR_MAX: 0.95,
+  PREDICT_FACTOR: 0.15,
+  PREDICT_MAX_MS: 200,
+  PREDICT_MAX_EXTRA: 240,
+  SMOOTHING_REF_FPS: 60,
+  RENDER_TELEPORT_DIST: 180,
+  RENDER_MAX_STEP_PER_FRAME: 90,
+  SENSITIVITY: 1.6,
+  SENSITIVITY_MIN: 0.8,
+  SENSITIVITY_MAX: 3.5,
+  SENSITIVITY_STEP: 0.1,
+  CURL_RATIO: 0.68,
+  INDEX_MIN_STRAIGHT: 0.88,
+  OTHER_EXTEND_EXT: 0.82,
+  OTHER_CURL_EXT: 0.55,
+  OTHER_LIFT_EXT: 0.95,
+  EXTEND_TOLERANCE: 1,
+  TUTORIAL_HOLD_MS: 1000,
+  TUTORIAL_GRACE_MS: 380,
+  GESTURE_LOST_MS: 600,
+  GESTURE_DEBOUNCE_FRAMES: 3,
+  TIP_FADE_MS: 500,
+  HAND_LOST_PAUSE_MS: 2000,
+  HIT_RADIUS_SCALE: 1.2,
+  SWIPE_HISTORY_FRAMES: 10,
+  SWIPE_POINT_TTL_MS: 220,
+  SLASH_MIN_DIST: 12,
+  SLASH_MIN_DIST_TUTORIAL: 10,
+  FRUIT_RADIUS: 46,
+  FRUIT_SPEED_MIN: 780,
+  FRUIT_SPEED_MAX: 1050,
+  FRUIT_SPEED_GROWTH: 380,
+  FRUIT_GRAVITY: 1250,
+  FRUIT_MAX_ON_SCREEN: 8,
+  FRUIT_MAX_ON_SCREEN_LOW: 5,
+  SPAWN_FIRST_DELAY_MS: 900,
+  SPAWN_MIN_MS: 1500,
+  SPAWN_MAX_MS: 600,
+  SPAWN_RAMP_SEC: 50,
+  SPAWN_BATCH_MIN: 1,
+  SPAWN_BATCH_MAX: 3,
+  SPAWN_BATCH_GAP_MS: 130,
+  BOMB_START_SEC: 15,
+  BOMB_RATIO_START: 0.10,
+  BOMB_RATIO_END: 0.30,
+  BOMB_RATIO_RAMP_SEC: 35,
+  BOMB_PENALTY: 30,
+  BOMB_FLASH_MS: 420,
+  TIME_SCALE: 1.0,
+  GAME_DURATION_MS: 60000,
+  SCORE_PER_FRUIT: 10,
+  POOL_FRUIT: 16,
+  POOL_PARTICLE: 320,
+  POOL_HALF: 32,
+  POOL_FLOAT_TEXT: 24,
+  PARTICLE_COUNT: 18,
+  PARTICLE_COUNT_LOW: 7,
+  MAX_PARTICLES: 260,
+  FLOAT_TEXT_MS: 800,
+  LOW_FPS_THRESHOLD: 40,
+  LOW_FPS_CONFIRM_SEC: 1.5,
+  RECOVER_FPS_THRESHOLD: 54,
+  TRAIL_MAX_AGE_MS: 260,
+  TRAIL_MIN_WIDTH: 3,
+  TRAIL_MAX_WIDTH: 16,
+};
+const FRUIT_TYPES = [
+  { emoji: '🍉', name: '西瓜', score: 10, side: [1.05, 1.0] },
+  { emoji: '🍊', name: '橙子', score: 10, side: [1.0, 1.0] },
+  { emoji: '🍎', name: '苹果', score: 10, side: [1.0, 1.0] },
+  { emoji: '🍋', name: '柠檬', score: 10, side: [1.0, 1.0] },
+  { emoji: '🍇', name: '葡萄', score: 15, side: [1.0, 1.0] },
+  { emoji: '🥝', name: '猕猴桃', score: 15, side: [1.0, 1.0] },
+  { emoji: '🍍', name: '菠萝', score: 15, side: [1.0, 1.0] },
+];
+const BOMB_TYPE = { emoji: '💣', name: '炸弹', score: 0, isBomb: true };
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const canvas = $('game');
+const ctx = canvas.getContext('2d', { alpha: true });
+const View = { w: 0, h: 0, dpr: 1, scale: 1, ox: 0, oy: 0 };
+
+function resizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssW = window.innerWidth;
+  const cssH = window.innerHeight;
+  View.dpr = dpr;
+  View.w = cssW;
+  View.h = cssH;
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+  updateViewTransform();
+}
+window.addEventListener('resize', resizeCanvas);
+
+function updateViewTransform() {
+  const DESIGN_W = 720;
+  const scale = Math.min(View.w / DESIGN_W, View.h / 900) * 1.0;
+  View.scale = clamp(scale, 0.55, 1.6);
+  View.ox = View.w / 2;
+  View.oy = View.h / 2;
+}
+function toWorld(x, y) { return { x: (x - View.ox) / View.scale, y: (y - View.oy) / View.scale }; }
+function toScreen(x, y) { return { x: x * View.scale + View.ox, y: y * View.scale + View.oy }; }
+function stageHalf() { return { hw: View.w / 2 / View.scale, hh: View.h / 2 / View.scale }; }
+
+const State = {
+  screen: 'start',
+  ready: false,
+  hands: [],
+  handPresent: false,
+  handLostAt: 0,
+  tipFade: 1,
+  tutorialHold: 0,
+  tutorialFailSince: 0,
+  handCount: 0,
+  fruits: [],
+  particles: [],
+  floatTexts: [],
+  halves: [],
+  slashStrokes: [],
+  score: 0,
+  cutCount: 0,
+  spawnCount: 0,
+  best: 0,
+  timeLeft: 0,
+  lastSpawnAt: 0,
+  pausedForHand: false,
+  flashAt: 0,
+  dedupeToken: 0,
+  fruitPool: [],
+  particlePool: [],
+  halfPool: [],
+  floatTextPool: [],
+  fps: 60,
+  fpsSamples: [],
+  lowFps: false,
+  lowFpsSince: 0,
+  effectsScale: 1,
+};
+try { State.best = parseInt(localStorage.getItem('gfn_best') || '0', 10) || 0; } catch (e) { State.best = 0; }
+
+function showScreen(name) {
+  State.screen = name;
+  for (const id of ['screen-start', 'screen-loading', 'screen-error', 'screen-tutorial', 'screen-end']) {
+    $(id).classList.toggle('hidden', id !== 'screen-' + name);
+  }
+  $('screen-lost').classList.add('hidden');
+}
+function showLostOverlay(show) { $('screen-lost').classList.toggle('hidden', !show); }
+function showError(msg) {
+  State.screen = 'error';
+  for (const id of ['screen-start', 'screen-loading', 'screen-tutorial', 'screen-end']) $(id).classList.add('hidden');
+  $('screen-error').classList.remove('hidden');
+  $('error-text').textContent = msg;
+  $('btn-retry').disabled = false;
+  $('btn-retry').textContent = '重新尝试';
+}
+
+function loadScript(urls) {
+  return new Promise((resolve, reject) => {
+    let i = 0;
+    const tryNext = () => {
+      if (i >= urls.length) { reject(new Error('所有 CDN 均加载失败：' + urls[0])); return; }
+      const url = urls[i++];
+      const s = document.createElement('script');
+      s.src = url;
+      s.async = true;
+      s.crossOrigin = 'anonymous';
+      s.onload = () => resolve(url);
+      s.onerror = () => { s.remove(); tryNext(); };
+      document.head.appendChild(s);
+    };
+    tryNext();
+  });
+}
+
+let hands = null;
+let cameraCtl = null;
+let mpLoopRunning = false;
+let videoEl = null;
+
+function buildCdnUrls(path) { return CONFIG.CDN_FALLBACKS.map((b) => b + path); }
+function buildCameraUrls(path) { return CONFIG.CAMERA_CDN.map((b) => b + path); }
+
+let mpModelBase = CONFIG.MODEL_CDN[0];
+async function probeModelBase() {
+  for (const base of CONFIG.MODEL_CDN) {
+    try {
+      const resp = await fetch(base + 'hands.binarypb', { method: 'HEAD', mode: 'cors', cache: 'force-cache' });
+      if (resp.ok) { mpModelBase = base; return; }
+    } catch (e) { }
+  }
+  mpModelBase = CONFIG.MODEL_CDN[0];
+}
+function locateModelFile(file) { return mpModelBase + file; }
+
+async function initHandsAndCamera() {
+  if (State.ready) { showScreen('tutorial'); startTutorial(); return; }
+  showScreen('loading');
+  $('loading-text').textContent = '正在加载手部识别脚本（MediaPipe Hands）…';
+  try {
+    await loadScript(buildCdnUrls('hands.js'));
+    await loadScript(buildCameraUrls('camera_utils.js'));
+  } catch (e) {
+    showError('手部识别库加载失败：请检查网络（需要能访问 CDN），然后点击「重新尝试」。\n' + e.message);
+    return;
+  }
+  if (typeof window.Hands === 'undefined' || typeof window.Camera === 'undefined') {
+    showError('手部识别库已下载，但没有正确初始化（Hands / Camera 未定义）。请点击「重新尝试」，或换用 Chrome / Edge 浏览器。');
+    return;
+  }
+  $('loading-text').textContent = '正在请求摄像头权限…';
+  const video = document.getElementById('cam-probe') || document.createElement('video');
+  video.playsInline = true;
+  video.muted = true;
+  video.autoplay = true;
+  videoEl = video;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: CONFIG.VIDEO_W, height: CONFIG.VIDEO_H, frameRate: CONFIG.CAMERA_FPS, facingMode: 'user' },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    const track = stream.getVideoTracks()[0];
+    if (track) {
+      try { await track.applyConstraints({ frameRate: CONFIG.CAMERA_FPS }); } catch (e) { }
+      const st = track.getSettings ? track.getSettings() : {};
+      State.cameraInfo = (st.width || CONFIG.VIDEO_W) + '×' + (st.height || CONFIG.VIDEO_H) +
+        (st.frameRate ? ' @' + Math.round(st.frameRate) + 'fps' : '');
+    }
+  } catch (err) {
+    const name = err && err.name ? err.name : 'UnknownError';
+    let msg;
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      msg = '摄像头权限被拒绝。请在地址栏左侧的🔒图标中允许使用摄像头，然后点击「重新尝试」。';
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      msg = '没有检测到摄像头设备。请连接摄像头后点击「重新尝试」。';
+    } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+      msg = '摄像头被其他程序占用（如微信、钉钉、其他浏览器标签）。请关闭占用摄像头的程序后点击「重新尝试」。';
+    } else if (location.protocol === 'file:' && name === 'SecurityError') {
+      msg = '浏览器出于安全限制拒绝了摄像头访问。';
+    } else {
+      msg = '无法打开摄像头：' + name;
+    }
+    showError(msg);
+    return;
+  }
+  $('loading-text').textContent = '正在选择可用模型镜像…';
+  await probeModelBase();
+  $('loading-text').textContent = '正在初始化手部识别模型（首次约需 3~10 秒）…';
+  hands = new window.Hands({ locateFile: (file) => locateModelFile(file) });
+  hands.setOptions({
+    maxNumHands: CONFIG.MAX_NUM_HANDS,
+    modelComplexity: CONFIG.MODEL_COMPLEXITY,
+    minDetectionConfidence: CONFIG.MIN_DETECTION_CONFIDENCE,
+    minTrackingConfidence: CONFIG.MIN_TRACKING_CONFIDENCE,
+  });
+  hands.onResults(onHandResults);
+  try {
+    await hands.send({ image: video });
+  } catch (err) {
+    showError('手部识别模型初始化失败：手机网络可能无法下载模型文件（已尝试多个镜像：' + CONFIG.MODEL_CDN.join('、') + '）。\n请切换到顺畅的网络（如 Wi-Fi）后点击「重新尝试」。');
+    return;
+  }
+  State.ready = true;
+  showScreen('tutorial');
+  startTutorial();
+  startDetectionLoop();
+}
+
+function startDetectionLoop() {
+  if (mpLoopRunning) return;
+  mpLoopRunning = true;
+  let busy = false;
+  const interval = 1000 / CONFIG.DETECT_FPS_TARGET;
+  let last = 0;
+  const runDetect = async () => {
+    if (!mpLoopRunning || busy) return;
+    if (!videoEl || videoEl.readyState < 2) return;
+    busy = true;
+    try { await hands.send({ image: videoEl }); } catch (e) { }
+    busy = false;
+  };
+  if (typeof videoEl.requestVideoFrameCallback === 'function') {
+    const onVideoFrame = (now) => {
+      if (!mpLoopRunning) return;
+      runDetect();
+      videoEl.requestVideoFrameCallback(onVideoFrame);
+    };
+    videoEl.requestVideoFrameCallback(onVideoFrame);
+    return;
+  }
+  const tick = (now) => {
+    if (!mpLoopRunning) return;
+    if (now - last >= interval) { last = now; runDetect(); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+const LM = { WRIST: 0, T2: 2, T3: 3, T4: 4, I5: 5, I6: 6, I7: 7, I8: 8, M9: 9, M10: 10, M11: 11, M12: 12,
+             R13: 13, R14: 14, R15: 15, R16: 16, P17: 17, P18: 18, P19: 19, P20: 20 };
+
+function mapToScreen(nx, ny) {
+  const W = View.w, H = View.h;
+  const vw = (videoEl && videoEl.videoWidth) || CONFIG.VIDEO_W;
+  const vh = (videoEl && videoEl.videoHeight) || CONFIG.VIDEO_H;
+  const base = Math.max(W / vw, H / vh);
+  const halfW = (vw * base) / 2;
+  const halfH = (vh * base) / 2;
+  const s = CONFIG.SENSITIVITY;
+  const dx = (nx - 0.5) * s;
+  const dy = (ny - 0.5) * s;
+  return { x: W / 2 + dx * halfW, y: H / 2 + dy * halfH };
+}
+function dist2(a, b) { const dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy; }
+function dist3(a, b) { const dx = a.x - b.x, dy = a.y - b.y, dz = (a.z || 0) - (b.z || 0); return Math.sqrt(dx*dx + dy*dy + dz*dz); }
+
+function classifyGesture(lm) {
+  const tips = [LM.I8, LM.M12, LM.R16, LM.P20];
+  const roots = [LM.I5, LM.M9, LM.R13, LM.P17];
+  const pips = [LM.I6, LM.M10, LM.R14, LM.P18];
+  const palm = { x: (lm[LM.WRIST].x + lm[LM.M9].x) / 2, y: (lm[LM.WRIST].y + lm[LM.M9].y) / 2, z: ((lm[LM.WRIST].z || 0) + (lm[LM.M9].z || 0)) / 2 };
+  const palmScale = dist3(lm[LM.WRIST], lm[LM.M9]) + 1e-6;
+  const ratios = tips.map((tip, i) => {
+    const toPalm = dist3(lm[tip], palm);
+    const fingerLen = dist3(lm[roots[i]], lm[tip]) + 1e-6;
+    const segLen = dist3(lm[roots[i]], lm[tips[i]]);
+    if (segLen < 0.02) return null;
+    return toPalm / (segLen * 1.15);
+  });
+  const indexRatio = ratios[0];
+  const indexExtended = indexRatio !== null && indexRatio >= CONFIG.INDEX_MIN_STRAIGHT;
+  const others = [1, 2, 3].map((i) => ({
+    tip: lm[tips[i]],
+    ratio: ratios[i],
+    ext: dist3(lm[tips[i]], lm[roots[i]]) / palmScale,
+    lift: (lm[roots[i]].y - lm[tips[i]].y) / palmScale,
+  }));
+  const extendedOthers = others.filter((o) => {
+    if (o.ext >= CONFIG.OTHER_EXTEND_EXT) return true;
+    if (o.ext >= CONFIG.OTHER_EXTEND_EXT * 0.82 && o.lift >= CONFIG.OTHER_LIFT_EXT) return true;
+    return false;
+  });
+  const curledOthers = others.filter((o) => o.ext < CONFIG.OTHER_CURL_EXT).length;
+  const indexStraight = indexExtended && dist3(lm[LM.I8], palm) > dist3(lm[LM.I6], palm) * 1.05;
+  const ok = indexStraight && extendedOthers.length <= CONFIG.EXTEND_TOLERANCE;
+  let reason = '';
+  if (!indexStraight) {
+    if (indexRatio === null || dist3(lm[LM.I5], lm[LM.I8]) < 0.02) reason = '看不清你的手指，请把手靠近摄像头一点';
+    else if (!indexExtended) reason = '请把食指伸直';
+    else reason = '食指再伸直一点';
+  } else if (extendedOthers.length > CONFIG.EXTEND_TOLERANCE) {
+    const names = { 1: '中指', 2: '无名指', 3: '小指' };
+    const which = others
+      .map((o, i) => (extendedOthers.includes(o) ? names[i + 1] : null))
+      .filter(Boolean);
+    reason = which.join('、') + '也伸出来了，请只伸食指';
+  } else if (curledOthers < 2) {
+    reason = '其他手指再握紧一点';
+  } else {
+    reason = '手势正确，保持住！';
+  }
+  return { ok, indexRatio, extendedOthers: extendedOthers.length, curledOthers, reason };
+}
+
+function createHandSlot(side) {
+  return {
+    side, present: false, lostAt: 0,
+    target: null, targetOk: false, targetAt: 0, mapped: null, mappedAt: 0,
+    rawOk: false, rawState: null, stableOk: false, stableState: null, flipCount: 0,
+    renderTip: null, renderTipAt: 0, renderOk: false, fade: 1, points: [],
+  };
+}
+State.hands = [createHandSlot('R'), createHandSlot('L')];
+
+function resetHandSlot(h) {
+  h.present = false; h.lostAt = 0; h.target = null; h.targetOk = false; h.targetAt = 0;
+  h.mapped = null; h.mappedAt = 0; h.rawOk = false; h.rawState = null; h.stableOk = false;
+  h.stableState = null; h.flipCount = 0; h.renderTip = null; h.renderTipAt = 0; h.renderOk = false;
+  h.fade = 1; if (h.points.length) h.points.length = 0;
+}
+function resetAllHands() {
+  for (const h of State.hands) resetHandSlot(h);
+  State.handPresent = false; State.handLostAt = 0; State.tipFade = 1; State.handCount = 0;
+}
+
+function debounceGesture(h, rawOk, rawState) {
+  h.rawOk = rawOk; h.rawState = rawState;
+  if (rawOk === h.stableOk) { h.flipCount = 0; h.stableState = rawState; return; }
+  h.flipCount++;
+  if (h.flipCount >= CONFIG.GESTURE_DEBOUNCE_FRAMES) {
+    h.stableOk = rawOk; h.stableState = rawState; h.flipCount = 0;
+  }
+}
+
+function onHandResults(results) {
+  const now = performance.now();
+  const allLm = results.multiHandLandmarks || [];
+  const handedness = results.multiHandedness || [];
+  const assigned = [false, false];
+  if (allLm.length === 1) {
+    assigned[0] = true;
+    updateOneHand(State.hands[0], allLm[0], now);
+  } else {
+    for (let i = 0; i < allLm.length && i < CONFIG.MAX_NUM_HANDS; i++) {
+      const info = handedness[i] || {};
+      const label = info.label || (info.classification && info.classification[0] && info.classification[0].label) || '';
+      const idx = /^left$/i.test(label) ? 1 : 0;
+      const slot = idx === 0 || assigned[0] ? State.hands[idx] : State.hands[idx];
+      if (assigned[idx]) continue;
+      assigned[idx] = true;
+      updateOneHand(slot, allLm[i], now);
+    }
+  }
+  for (let i = 0; i < State.hands.length; i++) {
+    if (!assigned[i] && State.hands[i].present) markHandLost(State.hands[i], now);
+  }
+  const anyPresent = State.hands[0].present || State.hands[1].present;
+  State.handCount = (State.hands[0].present ? 1 : 0) + (State.hands[1].present ? 1 : 0);
+  if (anyPresent) { State.handPresent = true; State.handLostAt = 0; State.tipFade = 1; }
+  else if (!State.handLostAt) { State.handLostAt = now; }
+  updateGestureHold(now);
+}
+
+function updateOneHand(h, lm, now) {
+  const tip = lm[LM.I8];
+  const mx = 1 - tip.x;
+  const my = tip.y;
+  const mapped = mapToScreen(mx, my);
+  const pred = predictTarget(h, mapped, now);
+  const g = classifyGesture(lm);
+  debounceGesture(h, g.ok, g);
+  h.target = pred; h.targetOk = h.stableOk; h.targetAt = now;
+  h.present = true; h.lostAt = 0; h.fade = 1;
+}
+
+function predictTarget(h, cur, now) {
+  const prev = h.mapped;
+  const prevAt = h.mappedAt;
+  if (!prev) { h.mapped = { x: cur.x, y: cur.y }; h.mappedAt = now; return { x: cur.x, y: cur.y }; }
+  let vx = 0, vy = 0;
+  if (now - prevAt > 0 && now - prevAt <= CONFIG.PREDICT_MAX_MS) { vx = cur.x - prev.x; vy = cur.y - prev.y; }
+  let ox = vx * CONFIG.PREDICT_FACTOR;
+  let oy = vy * CONFIG.PREDICT_FACTOR;
+  const extra = Math.sqrt(ox * ox + oy * oy);
+  if (extra > CONFIG.PREDICT_MAX_EXTRA) { const k = CONFIG.PREDICT_MAX_EXTRA / extra; ox *= k; oy *= k; }
+  h.mapped = { x: cur.x, y: cur.y }; h.mappedAt = now;
+  return { x: cur.x + ox, y: cur.y + oy };
+}
+
+function markHandLost(h, now) {
+  h.present = false; h.rawState = null; h.rawOk = false; h.stableState = null; h.stableOk = false;
+  h.flipCount = 0; if (!h.lostAt) h.lostAt = now;
+}
+
+function lerpCoeff(k, dtSec) {
+  const dtFrames = dtSec * CONFIG.SMOOTHING_REF_FPS;
+  const eff = clamp(dtFrames, 0, 3);
+  return 1 - Math.pow(1 - k, eff);
+}
+
+function updateRenderTip(h, dtSec, now) {
+  const target = h.target;
+  if (!target) return;
+  if (!h.renderTip || now - h.renderTipAt > CONFIG.TIP_FADE_MS) {
+    h.renderTip = { x: target.x, y: target.y };
+    h.renderOk = h.targetOk; h.renderTipAt = now; h.points.length = 0;
+    pushTipPoint(h, target.x, target.y, now, h.targetOk);
+    return;
+  }
+  const k = h.present ? CONFIG.SMOOTHING_FACTOR : 0;
+  let factor = lerpCoeff(k, dtSec);
+  if (!isFinite(factor)) factor = 1;
+  const maxStep = CONFIG.RENDER_MAX_STEP_PER_FRAME * Math.max(1, dtSec * 60);
+  const dx = target.x - h.renderTip.x;
+  const dy = target.y - h.renderTip.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist > CONFIG.RENDER_TELEPORT_DIST) {
+    h.renderTip.x = target.x; h.renderTip.y = target.y; h.renderOk = h.targetOk;
+    h.renderTipAt = now; h.points.length = 0;
+    pushTipPoint(h, target.x, target.y, now, h.targetOk);
+    return;
+  }
+  let step = dist * factor;
+  if (step > maxStep) step = maxStep;
+  if (dist > 1e-4) { h.renderTip.x += (dx / dist) * step; h.renderTip.y += (dy / dist) * step; }
+  if (Math.sqrt((target.x - h.renderTip.x) * (target.x - h.renderTip.x) +
+                (target.y - h.renderTip.y) * (target.y - h.renderTip.y)) < 0.6) {
+    h.renderTip.x = target.x; h.renderTip.y = target.y;
+  }
+  h.renderOk = h.present && h.targetOk;
+  h.renderTipAt = now;
+  pushTipPoint(h, h.renderTip.x, h.renderTip.y, now, h.renderOk);
+}
+
+function pushTipPoint(h, x, y, now, ok) {
+  const pts = h.points;
+  const last = pts[pts.length - 1];
+  if (last) {
+    const ddx = x - last.x, ddy = y - last.y;
+    if (ddx * ddx + ddy * ddy < 0.25) { last.t = now; last.ok = ok; return; }
+  }
+  pts.push({ x, y, t: now, ok });
+  if (pts.length > CONFIG.SWIPE_HISTORY_FRAMES) pts.shift();
+}
+
+function updateGestureHold(now) {
+  let anyOk = false, anyPresent = false;
+  for (const h of State.hands) { if (h.present) anyPresent = true; if (h.stableOk) anyOk = true; }
+  if (anyOk) {
+    State.tutorialFailSince = 0;
+    if (State.tutorialLastTick) State.tutorialHold += clamp(now - State.tutorialLastTick, 0, 200);
+    State.tutorialLastTick = now;
+  } else {
+    State.tutorialLastTick = 0;
+    if (anyPresent && !State.tutorialFailSince) State.tutorialFailSince = now;
+    if (!anyPresent || now - State.tutorialFailSince > CONFIG.TUTORIAL_GRACE_MS) { State.tutorialHold = 0; }
+  }
+  if (State.screen === 'tutorial' && State.tutorialHold >= CONFIG.TUTORIAL_HOLD_MS) startGame();
+}
+
+function startTutorial() {
+  State.tutorialHold = 0; State.tutorialFailSince = 0; State.tutorialLastTick = 0;
+  for (const h of State.hands) h.points.length = 0;
+  $('tutorial-hint').className = 'hint';
+  $('tutorial-hint').textContent = '把手举到摄像头前，只伸出食指……';
+  $('tutorial-bar').style.width = '0%';
+}
+
+function tutorialHand() {
+  const [a, b] = State.hands;
+  if (a.present && a.stableOk) return a;
+  if (b.present && b.stableOk) return b;
+  if (a.present && b.present) return (b.rawState && !b.rawOk) ? b : a;
+  return a.present ? a : (b.present ? b : null);
+}
+
+function pointToSegmentDist2(px, py, ax, ay, bx, by) {
+  const abx = bx - ax, aby = by - ay;
+  const apx = px - ax, apy = py - ay;
+  const ab2 = abx * abx + aby * aby;
+  let t = ab2 > 1e-9 ? (apx * abx + apy * aby) / ab2 : 0;
+  t = t < 0 ? 0 : (t > 1 ? 1 : t);
+  const cx = ax + abx * t, cy = ay + aby * t;
+  const dx = px - cx, dy = py - cy;
+  return dx * dx + dy * dy;
+}
+
+function processSwipeAndCut(now) {
+  if (State.screen !== 'playing' || State.pausedForHand) return;
+  if (State.fruits.length === 0) {
+    for (let i = 0; i < State.hands.length; i++) processOneSwipe(State.hands[i], now);
+    return;
+  }
+  for (let i = 0; i < State.hands.length; i++) processOneSwipe(State.hands[i], now);
+}
+
+function processOneSwipe(h, now) {
+  const pts = h.points;
+  if (pts.length < 2) return;
+  const cur = pts[pts.length - 1];
+  const prev = pts[pts.length - 2];
+  if (now - cur.t > CONFIG.SWIPE_POINT_TTL_MS || now - prev.t > CONFIG.SWIPE_POINT_TTL_MS) return;
+  if (!prev.ok || !cur.ok) return;
+  const dxs = cur.x - prev.x, dys = cur.y - prev.y;
+  if (dxs * dxs + dys * dys < CONFIG.SLASH_MIN_DIST * CONFIG.SLASH_MIN_DIST) return;
+  const a = toWorld(prev.x, prev.y);
+  const b = toWorld(cur.x, cur.y);
+  appendSlash(h, a, b, now);
+  const minX = a.x < b.x ? a.x : b.x;
+  const maxX = a.x > b.x ? a.x : b.x;
+  const minY = a.y < b.y ? a.y : b.y;
+  const maxY = a.y > b.y ? a.y : b.y;
+  for (let i = State.fruits.length - 1; i >= 0; i--) {
+    const f = State.fruits[i];
+    if (f.isSliced) continue;
+    const hitR = f.r * CONFIG.HIT_RADIUS_SCALE;
+    if (maxX + hitR < f.x || minX - hitR > f.x || maxY + hitR < f.y || minY - hitR > f.y) continue;
+    const segLen2 = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
+    const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5;
+    const md2 = (f.x - mx) * (f.x - mx) + (f.y - my) * (f.y - my);
+    const reach = segLen2 * 0.25 + hitR * hitR;
+    if (md2 > reach + segLen2) continue;
+    const d2 = pointToSegmentDist2(f.x, f.y, a.x, a.y, b.x, b.y);
+    if (d2 > hitR * hitR) continue;
+    f.isSliced = true;
+    State.fruits.splice(i, 1);
+    const abx = b.x - a.x, aby = b.y - a.y;
+    const ab2 = abx * abx + aby * aby;
+    const t = ab2 > 1e-9 ? clamp(((f.x - a.x) * abx + (f.y - a.y) * aby) / ab2, 0, 1) : 0;
+    onFruitCut(f, a.x + abx * t, a.y + aby * t);
+  }
+}
+
+function appendSlash(h, a, b, now) {
+  if (!h.stroke) h.stroke = { pts: [], t: 0 };
+  const s = h.stroke;
+  if (s.pts.length && now - s.t < 180) {
+    if (s.pts.length >= 10) s.pts.shift();
+    s.pts.push({ x: b.x, y: b.y, t: now });
+  } else {
+    s.pts.length = 0;
+    s.pts.push({ x: a.x, y: a.y, t: now }, { x: b.x, y: b.y, t: now });
+  }
+  s.t = now;
+}
+
+function createFruitObj() { return { x: 0, y: 0, vx: 0, vy: 0, r: 0, rot: 0, vrot: 0, type: null, born: 0, isSliced: false, token: 0, alive: false }; }
+function createParticleObj() { return { x: 0, y: 0, vx: 0, vy: 0, r: 0, color: '#fff', life: 0, lifeMax: 1, _busy: false }; }
+function createHalfObj() { return { x: 0, y: 0, vx: 0, vy: 0, rot: 0, vrot: 0, r: 0, type: null, cutAngle: 0, side: 1, life: 0, lifeMax: 1, _busy: false }; }
+function createFloatTextObj() { return { text: '', x: 0, y: 0, color: '#fff', size: 24, life: 0, lifeMax: 1, _busy: false }; }
+
+(function initPools() {
+  const f = State.fruitPool;
+  for (let i = 0; i < CONFIG.POOL_FRUIT; i++) { const o = createFruitObj(); o.alive = false; f.push(o); }
+  for (let i = 0; i < CONFIG.POOL_PARTICLE; i++) State.particlePool.push(createParticleObj());
+  for (let i = 0; i < CONFIG.POOL_HALF; i++) State.halfPool.push(createHalfObj());
+  for (let i = 0; i < CONFIG.POOL_FLOAT_TEXT; i++) State.floatTextPool.push(createFloatTextObj());
+  State.particlePool._next = 0;
+  State.halfPool._next = 0;
+  State.floatTextPool._next = 0;
+})();
+
+function startGame() {
+  showScreen('playing');
+  showLostOverlay(false);
+  State.score = 0; State.cutCount = 0; State.spawnCount = 0; State.missCount = 0; State.bombCount = 0;
+  State.fruits = []; State.particles = []; State.floatTexts = []; State.halves = [];
+  State.dedupeToken++;
+  for (const h of State.hands) { h.points.length = 0; if (h.stroke) h.stroke.pts.length = 0; }
+  State.timeLeft = CONFIG.GAME_DURATION_MS;
+  State.lastSpawnAt = 0; State.spawnQueue = 0; State.spawnQueueAt = 0;
+  State.gameStartAt = performance.now();
+  State.elapsed = 0; State.pausedForHand = false; State.flashAt = 0;
+}
+
+function endGame() {
+  State.screen = 'end';
+  if (State.score > State.best) { State.best = State.score; try { localStorage.setItem('gfn_best', String(State.best)); } catch (e) { } }
+  $('end-score').textContent = State.score;
+  $('end-cut').textContent = State.cutCount + ' / ' + State.spawnCount;
+  $('end-best').textContent = '历史最高分：' + State.best;
+  showLostOverlay(false);
+  showScreen('end');
+}
+
+function difficulty() {
+  const elapsedSec = State.elapsed / 1000;
+  if (elapsedSec <= 10) return 0;
+  const rampSec = Math.min(CONFIG.SPAWN_RAMP_SEC, CONFIG.GAME_DURATION_MS / 1000 - 10);
+  let d = (elapsedSec - 10) / rampSec;
+  if (d < 0) d = 0;
+  if (d > 1) d = 1;
+  return d;
+}
+function spawnInterval() { const d = difficulty(); return CONFIG.SPAWN_MIN_MS + (CONFIG.SPAWN_MAX_MS - CONFIG.SPAWN_MIN_MS) * d; }
+function maxOnScreen() { return State.lowFps ? CONFIG.FRUIT_MAX_ON_SCREEN_LOW : CONFIG.FRUIT_MAX_ON_SCREEN; }
+
+function bombRatio() {
+  const sec = State.elapsed / 1000;
+  if (sec < CONFIG.BOMB_START_SEC) return 0;
+  const k = clamp((sec - CONFIG.BOMB_START_SEC) / CONFIG.BOMB_RATIO_RAMP_SEC, 0, 1);
+  return CONFIG.BOMB_RATIO_START + (CONFIG.BOMB_RATIO_END - CONFIG.BOMB_RATIO_START) * k;
+}
+
+function spawnBatch() {
+  const n = Math.round(rand(CONFIG.SPAWN_BATCH_MIN, CONFIG.SPAWN_BATCH_MAX));
+  const room = maxOnScreen() - State.fruits.length;
+  const count = Math.min(n, Math.max(0, room));
+  if (count <= 0) return;
+  spawnFruit();
+  State.spawnQueue = count - 1;
+  State.spawnQueueAt = CONFIG.SPAWN_BATCH_GAP_MS;
+}
+
+function spawnFruit() {
+  if (State.fruits.length >= maxOnScreen()) return;
+  let f = null;
+  for (let i = 0; i < State.fruitPool.length; i++) { const o = State.fruitPool[i]; if (o.token !== State.dedupeToken) { f = o; break; } }
+  if (!f) return;
+  const d = difficulty();
+  const { hw, hh } = stageHalf();
+  const r = CONFIG.FRUIT_RADIUS;
+  const slotN = Math.max(1, maxOnScreen());
+  const lane = (State.fruits.length % slotN) / slotN;
+  const x = (-hw * 0.72) + (hw * 1.44) * ((lane + rand(-0.12, 0.12) + 1) % 1);
+  const speed = rand(CONFIG.FRUIT_SPEED_MIN, CONFIG.FRUIT_SPEED_MAX) + CONFIG.FRUIT_SPEED_GROWTH * d;
+  const towardCenter = -Math.sign(x || 1);
+  const vx = towardCenter * rand(0.1, 0.45) * speed + rand(-60, 60);
+  const vy = -speed * rand(0.95, 1.12);
+  const isBomb = Math.random() < bombRatio();
+  f.alive = true; f.isSliced = false; f.token = State.dedupeToken;
+  f.x = x; f.y = hh + r + rand(0, 30); f.vx = vx; f.vy = vy; f.r = r;
+  f.rot = rand(0, Math.PI * 2); f.vrot = rand(-2.5, 2.5);
+  f.type = isBomb ? BOMB_TYPE : pick(FRUIT_TYPES);
+  f.born = State.elapsed;
+  State.fruits.push(f);
+  State.spawnCount++;
+}
+
+function recycleFruit(f) { f.token = -1; f.alive = false; }
+
+function onFruitCut(f, cx, cy) {
+  if (f.type.isBomb) {
+    State.score = Math.max(0, State.score - CONFIG.BOMB_PENALTY);
+    State.bombCount++;
+    State.flashAt = performance.now();
+    addFloatText('-' + CONFIG.BOMB_PENALTY + ' 炸弹！', cx, cy, '#ff4d6d', 34);
+    spawnParticles(cx, cy, ['#ef476f', '#ffd166', '#ffffff'], 26);
+    shake(16);
+    recycleFruit(f);
+    return;
+  }
+  State.score += f.type.score;
+  State.cutCount++;
+  addFloatText('+' + f.type.score, cx, cy, '#ffd166', 30);
+  spawnParticles(cx, cy, paletteOf(f.type), State.lowFps ? CONFIG.PARTICLE_COUNT_LOW : CONFIG.PARTICLE_COUNT);
+  spawnHalves(f, cx, cy);
+  shake(4);
+  recycleFruit(f);
+}
+
+function paletteOf(type) {
+  const map = {
+    '🍉': ['#ff4d6d', '#3ddc84', '#ffd166'],
+    '🍊': ['#ff9f1c', '#ffbf69', '#ffd166'],
+    '🍎': ['#ef233c', '#ffd166', '#8ac926'],
+    '🍋': ['#ffe066', '#ffd166', '#fff3b0'],
+    '🍇': ['#9d4edd', '#c77dff', '#e0aaff'],
+    '🥝': ['#8ac926', '#52b788', '#c8f7c5'],
+    '🍍': ['#ffd166', '#f4a261', '#ffe8a3'],
+  };
+  return map[type.emoji] || ['#ffd166', '#ef476f', '#06d6a0'];
+}
+
+function spawnHalves(f, cx, cy) {
+  let cutAngle = 0;
+  for (let i = 0; i < State.hands.length; i++) {
+    const s = State.hands[i].stroke;
+    if (s && s.pts.length >= 2 && performance.now() - s.t < 120) {
+      const p0 = s.pts[s.pts.length - 2];
+      const p1 = s.pts[s.pts.length - 1];
+      cutAngle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+    }
+  }
+  const nx = -Math.sin(cutAngle), ny = Math.cos(cutAngle);
+  for (const side of [-1, 1]) {
+    const h = poolAlloc(State.halfPool);
+    if (!h) break;
+    h.x = f.x; h.y = f.y;
+    h.vx = f.vx * 0.35 + nx * side * rand(120, 260);
+    h.vy = f.vy * 0.25 + ny * side * rand(120, 260) - 80;
+    h.rot = f.rot; h.vrot = f.vrot + side * rand(1.5, 4);
+    h.r = f.r; h.type = f.type; h.cutAngle = cutAngle; h.side = side;
+    h.life = 1.4; h.lifeMax = 1.4;
+    State.halves.push(h);
+  }
+}
+
+function poolAlloc(pool) {
+  const n = pool.length;
+  for (let i = 0; i < n; i++) {
+    const idx = (pool._next + i) % n;
+    const o = pool[idx];
+    if (!o._busy) { o._busy = true; pool._next = (idx + 1) % n; return o; }
+  }
+  return null;
+}
+function poolFree(pool, o) { o._busy = false; }
+
+function spawnParticles(x, y, colors, count) {
+  const n = Math.round(count * State.effectsScale);
+  for (let i = 0; i < n; i++) {
+    const p = poolAlloc(State.particlePool);
+    if (!p) break;
+    const ang = rand(0, Math.PI * 2);
+    const spd = rand(90, 520);
+    p.x = x; p.y = y;
+    p.vx = Math.cos(ang) * spd;
+    p.vy = Math.sin(ang) * spd - 60;
+    p.r = rand(3, 9);
+    p.color = colors[(Math.random() * colors.length) | 0];
+    p.life = rand(0.35, 0.85) * 1000;
+    p.lifeMax = p.life;
+    State.particles.push(p);
+  }
+}
+
+function addFloatText(text, x, y, color, size) {
+  const t = poolAlloc(State.floatTextPool);
+  if (!t) return;
+  t.text = text;
+  t.x = x; t.y = y;
+  t.color = color;
+  t.size = size || 24;
+  t.life = CONFIG.FLOAT_TEXT_MS;
+  t.lifeMax = CONFIG.FLOAT_TEXT_MS;
+  State.floatTexts.push(t);
+}
+
+let shakeAmount = 0;
+function shake(v) { shakeAmount = Math.max(shakeAmount, v); }
+
+let lastFrame = performance.now();
+let prevPlaying = false;
+
+function tick(now) {
+  const dt = clamp((now - lastFrame) / 1000, 0, 0.05) * CONFIG.TIME_SCALE;
+  lastFrame = now;
+  measureFps(dt);
+  for (let i = 0; i < State.hands.length; i++) updateRenderTip(State.hands[i], dt, now);
+  processSwipeAndCut(now);
+  updateHandFade(now);
+  if (State.screen === 'tutorial') updateTutorialUI(now);
+  if (State.screen === 'playing') updateGame(dt, now);
+  updateEffects(dt);
+  draw(now, dt);
+  requestAnimationFrame(tick);
+}
+
+function measureFps(dt) {
+  if (dt <= 0) return;
+  const inst = 1 / dt;
+  State.fpsSamples.push(inst);
+  if (State.fpsSamples.length > 90) State.fpsSamples.shift();
+  let sum = 0;
+  for (let i = 0; i < State.fpsSamples.length; i++) sum += State.fpsSamples[i];
+  const avg = sum / State.fpsSamples.length;
+  State.fps = avg;
+  const now = performance.now();
+  if (!State.lowFps && avg < CONFIG.LOW_FPS_THRESHOLD) {
+    if (!State.lowFpsSince) State.lowFpsSince = now;
+    if (now - State.lowFpsSince > CONFIG.LOW_FPS_CONFIRM_SEC * 1000) {
+      State.lowFps = true; State.effectsScale = 0.45;
+    }
+  } else if (State.lowFps && avg > CONFIG.RECOVER_FPS_THRESHOLD) {
+    State.lowFps = false; State.effectsScale = 1; State.lowFpsSince = 0;
+  } else if (avg >= CONFIG.LOW_FPS_THRESHOLD) { State.lowFpsSince = 0; }
+}
+
+function updateHandFade(now) {
+  for (let i = 0; i < State.hands.length; i++) {
+    const h = State.hands[i];
+    if (h.present) { h.fade = 1; continue; }
+    if (!h.lostAt) { h.fade = 0; continue; }
+    h.fade = clamp(1 - (now - h.lostAt) / CONFIG.TIP_FADE_MS, 0, 1);
+  }
+  State.tipFade = Math.max(State.hands[0].fade, State.hands[1].fade);
+  if (!State.handPresent && State.handLostAt) {
+    const lost = now - State.handLostAt;
+    if (State.screen === 'playing' && lost > CONFIG.HAND_LOST_PAUSE_MS && !State.pausedForHand) {
+      State.pausedForHand = true; showLostOverlay(true);
+    }
+  } else if (State.screen === 'playing' && State.pausedForHand && State.handPresent) {
+    State.pausedForHand = false; showLostOverlay(false);
+  }
+}
+
+function updateTutorialUI(now) {
+  const g = tutorialHand();
+  const hintEl = $('tutorial-hint');
+  const pct = clamp(State.tutorialHold / CONFIG.TUTORIAL_HOLD_MS, 0, 1) * 100;
+  $('tutorial-bar').style.width = pct.toFixed(1) + '%';
+  if (!g) {
+    hintEl.className = 'hint';
+    hintEl.textContent = '没有检测到手，请把手举到摄像头前（光线要充足）';
+    $('tutorial-bar-label').textContent = '保持手势 1 秒即可开始';
+    return;
+  }
+  if (g.stableOk) {
+    hintEl.className = 'hint good';
+    hintEl.textContent = '✓ 手势正确 —— 保持住！';
+    $('tutorial-bar-label').textContent = State.tutorialHold > 60
+      ? '保持手势 ' + ((CONFIG.TUTORIAL_HOLD_MS - State.tutorialHold) / 1000).toFixed(1) + ' 秒即可开始'
+      : '保持手势 1 秒即可开始';
+  } else {
+    const st = g.rawState || g.stableState;
+    hintEl.className = 'hint bad';
+    hintEl.textContent = '✗ ' + (st && st.reason ? st.reason : '请只伸出食指');
+    $('tutorial-bar-label').textContent = '保持手势 1 秒即可开始';
+  }
+}
+
+function updateGame(dt, now) {
+  if (State.pausedForHand) { prevPlaying = false; return; }
+  State.elapsed += dt * 1000;
+  State.timeLeft -= dt * 1000;
+  if (State.timeLeft <= 0) { State.timeLeft = 0; endGame(); return; }
+  if (State.elapsed - State.lastSpawnAt >= Math.max(spawnInterval(), State.elapsed < CONFIG.SPAWN_FIRST_DELAY_MS ? CONFIG.SPAWN_FIRST_DELAY_MS : 0)) {
+    State.lastSpawnAt = State.elapsed;
+    spawnBatch();
+  }
+  if (State.spawnQueue > 0) {
+    State.spawnQueueAt -= dt * 1000;
+    if (State.spawnQueueAt <= 0) {
+      State.spawnQueue--;
+      if (State.fruits.length >= maxOnScreen()) State.spawnQueue = 0;
+      else { spawnFruit(); State.spawnQueueAt = CONFIG.SPAWN_BATCH_GAP_MS; }
+    }
+  }
+  const { hw, hh } = stageHalf();
+  const g = CONFIG.FRUIT_GRAVITY;
+  for (let i = State.fruits.length - 1; i >= 0; i--) {
+    const f = State.fruits[i];
+    f.vy += g * dt;
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    f.rot += f.vrot * dt;
+    if ((f.y - f.r > hh + 40 && f.vy > 0) || f.y + f.r < -hh - 200) {
+      State.fruits.splice(i, 1);
+      if (f.y > 0 && !f.type.isBomb) { State.missCount++; addFloatText('漏掉了', clamp(f.x, -hw + 60, hw - 60), hh - 60, '#9aa0d8', 18); }
+      recycleFruit(f);
+      continue;
+    }
+    if (f.x < -hw + f.r && f.vx < 0) { f.x = -hw + f.r; f.vx *= -0.8; }
+    if (f.x > hw - f.r && f.vx > 0) { f.x = hw - f.r; f.vx *= -0.8; }
+  }
+}
+
+function updateEffects(dt) {
+  for (let i = State.particles.length - 1; i >= 0; i--) {
+    const p = State.particles[i];
+    p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.99; p.life -= dt;
+    if (p.life <= 0) { State.particles.splice(i, 1); p._busy = false; }
+  }
+  for (let i = State.floatTexts.length - 1; i >= 0; i--) {
+    const t = State.floatTexts[i];
+    t.life -= dt * 1000; t.y -= 60 * dt;
+    if (t.life <= 0) { State.floatTexts.splice(i, 1); t._busy = false; }
+  }
+  for (let i = State.halves.length - 1; i >= 0; i--) {
+    const h = State.halves[i];
+    h.vy += CONFIG.FRUIT_GRAVITY * 0.8 * dt; h.x += h.vx * dt; h.y += h.vy * dt;
+    h.rot += h.vrot * dt; h.life -= dt;
+    if (h.life <= 0) { State.halves.splice(i, 1); h._busy = false; }
+  }
+  if (shakeAmount > 0) shakeAmount = Math.max(0, shakeAmount - dt * 60);
+}
+
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+
+function draw(now, dt) {
+  const { w, h, dpr } = View;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  let sx = 0, sy = 0;
+  if (shakeAmount > 0.2) { sx = (Math.random() - 0.5) * shakeAmount; sy = (Math.random() - 0.5) * shakeAmount; }
+  ctx.save();
+  ctx.translate(View.ox + sx, View.oy + sy);
+  ctx.scale(View.scale, View.scale);
+  drawHalves(); drawFruits(); drawParticles(); drawSlashTrails(now); drawFloatTexts();
+  ctx.restore();
+  for (let i = 0; i < State.hands.length; i++) drawCursor(State.hands[i], now);
+  drawFlash(now);
+  if (State.screen === 'playing' || State.screen === 'end') drawHUD();
+}
+
+function roundRect(c, x, y, w, h, r) {
+  c.beginPath(); c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+function drawFruits() {
+  const fruits = State.fruits;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < fruits.length; i++) {
+    const f = fruits[i];
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.rot);
+    if (f.type.isBomb) {
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r * 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239,71,111,.22)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,77,109,.85)';
+      ctx.lineWidth = 3; ctx.stroke();
+    }
+    ctx.font = Math.round(f.r * 2) + 'px ' + EMOJI_FONT;
+    ctx.fillText(f.type.emoji, 0, f.r * 0.08);
+    ctx.restore();
+  }
+}
+
+function drawHalves() {
+  const halves = State.halves;
+  for (let i = 0; i < halves.length; i++) {
+    const h = halves[i];
+    const alpha = clamp(h.life / (h.lifeMax * 0.4), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.rot);
+    ctx.beginPath();
+    if (h.side === 1) ctx.rect(-h.r * 1.2, -h.r * 1.2, h.r * 2.4, h.r * 1.2);
+    else ctx.rect(-h.r * 1.2, 0, h.r * 2.4, h.r * 1.2);
+    ctx.clip();
+    ctx.font = Math.round(h.r * 2) + 'px ' + EMOJI_FONT;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(h.type.emoji, 0, h.r * 0.08);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.rot);
+    ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-h.r * 0.95, 0);
+    ctx.lineTo(h.r * 0.95, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawParticles() {
+  const ps = State.particles;
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i];
+    const a = clamp(p.life / p.lifeMax, 0, 1);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * (0.5 + a * 0.5), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawSlashTrails(now) {
+  for (let k = 0; k < State.hands.length; k++) {
+    const h = State.hands[k];
+    const pts = h.points;
+    if (pts.length < 2 || h.fade <= 0.02) continue;
+    ctx.save();
+    ctx.globalAlpha = h.fade;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!p.ok) { started = false; continue; }
+      const w = toWorld(p.x, p.y);
+      if (!started) { ctx.moveTo(w.x, w.y); started = true; }
+      else ctx.lineTo(w.x, w.y);
+    }
+    ctx.strokeStyle = 'rgba(150,225,255,.22)';
+    ctx.lineWidth = CONFIG.TRAIL_MAX_WIDTH;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(235,250,255,.8)';
+    ctx.lineWidth = CONFIG.TRAIL_MIN_WIDTH + 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawFloatTexts() {
+  const ts = State.floatTexts;
+  for (let i = 0; i < ts.length; i++) {
+    const t = ts[i];
+    const k = 1 - t.life / t.lifeMax;
+    const a = clamp(t.life / (t.lifeMax * 0.5), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = '800 ' + Math.round(t.size * (1 + k * 0.25)) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = t.color;
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeText(t.text, t.x, t.y);
+    ctx.fillText(t.text, t.x, t.y);
+    ctx.restore();
+  }
+}
+
+function drawCursor(h, now) {
+  if (!h.renderTip) return;
+  if (h.fade <= 0.01) return;
+  const ok = h.present && h.renderOk;
+  const px = h.renderTip.x;
+  const py = h.renderTip.y;
+  const ringR = 16 * (ok ? 1 : 0.82);
+  ctx.save();
+  ctx.globalAlpha = h.fade;
+  ctx.beginPath();
+  ctx.arc(px, py, ringR, 0, Math.PI * 2);
+  ctx.strokeStyle = ok ? 'rgba(255,255,255,.95)' : 'rgba(255,170,180,.9)';
+  ctx.lineWidth = 3; ctx.stroke();
+  if (ok) {
+    const a0 = (now / 400 + (h.side === 'L' ? Math.PI : 0)) % (Math.PI * 2);
+    ctx.beginPath();
+    ctx.arc(px, py, ringR + 5, a0, a0 + Math.PI * 0.6);
+    ctx.strokeStyle = 'rgba(6,214,160,.85)';
+    ctx.lineWidth = 2.5; ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = ok ? '#ffffff' : 'rgba(255,200,205,.95)';
+  ctx.fill();
+  if (h.side === 'R') {
+    ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('灵敏度 ' + CONFIG.SENSITIVITY.toFixed(1), px + ringR + 8, py + ringR + 6);
+  }
+  ctx.restore();
+}
+
+function drawFlash(now) {
+  if (!State.flashAt) return;
+  const k = 1 - (now - State.flashAt) / CONFIG.BOMB_FLASH_MS;
+  if (k <= 0) { State.flashAt = 0; return; }
+  ctx.save();
+  ctx.globalAlpha = k * 0.55;
+  ctx.fillStyle = '#ff2d55';
+  ctx.fillRect(0, 0, View.w, View.h);
+  ctx.restore();
+}
+
+function drawHUD() {
+  const { w } = View;
+  const playing = State.screen === 'playing';
+  const secs = Math.ceil(State.timeLeft / 1000);
+  ctx.save();
+  const g = ctx.createLinearGradient(0, 0, 0, 110);
+  g.addColorStop(0, 'rgba(6,8,20,.72)');
+  g.addColorStop(1, 'rgba(6,8,20,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, 110);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.fillText('得分', 24, 26);
+  ctx.font = '800 40px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText(String(State.score), 24, 58);
+  ctx.textAlign = 'center';
+  const urgent = playing && secs <= 10;
+  ctx.font = '800 46px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = urgent ? '#ef476f' : '#ffffff';
+  ctx.fillText(playing ? String(secs) : '0', w / 2, 46);
+  ctx.font = '500 13px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.fillText('秒', w / 2, 74);
+  ctx.textAlign = 'right';
+  ctx.font = '600 14px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.fillText('切中 / 漏掉', w - 24, 26);
+  ctx.font = '800 30px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = '#06d6a0';
+  ctx.fillText(State.cutCount + ' / ' + State.missCount, w - 24, 56);
+  const pct = clamp(State.timeLeft / CONFIG.GAME_DURATION_MS, 0, 1);
+  const barW = Math.min(w * 0.5, 420);
+  const bx = (w - barW) / 2;
+  ctx.fillStyle = 'rgba(255,255,255,.12)';
+  roundRect(ctx, bx, 92, barW, 6, 3);
+  ctx.fill();
+  const tg = ctx.createLinearGradient(bx, 0, bx + barW, 0);
+  tg.addColorStop(0, urgent ? '#ef476f' : '#06d6a0');
+  tg.addColorStop(1, urgent ? '#ff9f1c' : '#ffd166');
+  ctx.fillStyle = tg;
+  roundRect(ctx, bx, 92, Math.max(0, barW * pct), 6, 3);
+  ctx.fill();
+  if (playing) {
+    ctx.textAlign = 'left';
+    ctx.font = '600 13px "PingFang SC","Microsoft YaHei",sans-serif';
+    const parts = [];
+    for (const h of State.hands) {
+      if (!h.present) continue;
+      const name = State.handCount > 1 ? (h.side === 'L' ? '左手' : '右手') : '手';
+      let st;
+      if (h.stableOk) st = '食指就绪';
+      else st = (h.rawState && h.rawState.reason) ? h.rawState.reason : '手势不合法';
+      parts.push(name + '：' + st);
+    }
+    let label;
+    if (!parts.length) { label = '● 未检测到手'; ctx.fillStyle = 'rgba(255,150,160,.9)'; }
+    else {
+      label = '● ' + parts.join('　|　');
+      const allOk = State.hands.every((h) => !h.present || h.stableOk);
+      ctx.fillStyle = allOk ? 'rgba(6,214,160,.9)' : 'rgba(255,190,120,.95)';
+    }
+    ctx.fillText(label, 24, 86);
+    if (State.lowFps) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,209,102,.8)';
+      ctx.fillText('性能模式：' + Math.round(State.fps) + ' fps', w - 24, 86);
+    }
+  }
+  if (playing && !State.handPresent) {
+    ctx.textAlign = 'center';
+    ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.fillText('请把手放回摄像头画面', w / 2, View.h - 32);
+  }
+  if (State.cameraInfo) {
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.45)';
+    ctx.fillText(State.cameraInfo, View.w - 16, View.h - 6);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+async function requestFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (document.fullscreenElement) return true;
+    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else return false;
+    return true;
+  } catch (e) { return false; }
+}
+
+$('btn-fullscreen').addEventListener('click', async () => {
+  const ok = await requestFullscreen();
+  if (!ok) {
+    const btn = $('btn-fullscreen');
+    btn.textContent = '无法进入全屏，请按 F11';
+    setTimeout(() => { btn.textContent = '全屏游玩'; }, 2500);
+  }
+});
+
+document.addEventListener('fullscreenchange', () => { resizeCanvas(); });
+
+$('btn-start').addEventListener('click', async () => {
+  $('btn-start').disabled = true;
+  await requestFullscreen();
+  try { await initHandsAndCamera(); }
+  catch (e) { showError('启动失败：' + (e && e.message ? e.message : e)); }
+  finally { $('btn-start').disabled = false; }
+});
+
+$('btn-retry').addEventListener('click', async () => {
+  $('btn-retry').disabled = true;
+  $('btn-retry').textContent = '正在重试…';
+  try {
+    if (hands) { try { hands.close(); } catch (e) {} hands = null; }
+    if (videoEl && videoEl.srcObject) {
+      videoEl.srcObject.getTracks().forEach((t) => t.stop());
+      videoEl.srcObject = null;
+    }
+    State.ready = false;
+    mpLoopRunning = false;
+    await initHandsAndCamera();
+  } catch (e) {
+    showError('重试失败：' + (e && e.message ? e.message : e));
+  } finally {
+    $('btn-retry').disabled = false;
+    $('btn-retry').textContent = '重新尝试';
+  }
+});
+
+$('btn-again').addEventListener('click', () => {
+  if (!State.ready) { showError('摄像头或识别模型未就绪，请重新加载页面。'); return; }
+  startTutorial();
+  startGame();
+});
+
+$('btn-restart-camera').addEventListener('click', () => {
+  if (!State.ready) { showError('摄像头或识别模型未就绪，请重新加载页面。'); return; }
+  State.tutorialHold = 0;
+  State.tutorialFailSince = 0;
+  showScreen('tutorial');
+  startTutorial();
+});
+
+document.addEventListener('visibilitychange', () => {
+  lastFrame = performance.now();
+});
+
+function reviveCamera() {
+  try {
+    if (videoEl && videoEl.paused && videoEl.srcObject) {
+      const p = videoEl.play();
+      if (p && p.catch) p.catch(() => {});
+    }
+  } catch (e) { }
+  if (!State.ready) return;
+  if (State.screen === 'playing' || State.screen === 'tutorial') {
+    if (!mpLoopRunning) startDetectionLoop();
+  }
+  lastFrame = performance.now();
+}
+document.addEventListener('pointerdown', reviveCamera, { passive: true });
+document.addEventListener('touchstart', reviveCamera, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) reviveCamera();
+});
+
+window.addEventListener('keydown', (e) => {
+  let delta = 0;
+  if (e.key === 'ArrowRight' || e.key === '=' || e.key === '+') delta = 1;
+  else if (e.key === 'ArrowLeft' || e.key === '-' || e.key === '_') delta = -1;
+  else return;
+  e.preventDefault();
+  CONFIG.SENSITIVITY = clamp(
+    Math.round((CONFIG.SENSITIVITY + delta * CONFIG.SENSITIVITY_STEP) * 10) / 10,
+    CONFIG.SENSITIVITY_MIN,
+    CONFIG.SENSITIVITY_MAX
+  );
+  for (let i = 0; i < State.hands.length; i++) {
+    State.hands[i].points.length = 0;
+    State.hands[i].stroke = null;
+  }
+});
+
+resizeCanvas();
+showScreen('start');
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
