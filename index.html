@@ -2,9 +2,131 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>切水果</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>摄像头手势切水果</title>
+<style>
+  :root { --bg0: #0b1024; --bg1: #1c1147; --accent: #ffd166; --accent2: #06d6a0; --danger: #ef476f; --panel: rgba(255,255,255,0.08); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: radial-gradient(1200px 800px at 50% -10%, #2a1d63 0%, var(--bg1) 40%, var(--bg0) 100%); color: #f5f6ff; font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; z-index: 1; will-change: transform; }
+  .overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(6,8,20,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .hidden { display: none !important; }
+  #game { pointer-events: none; touch-action: none; }
+  .overlay { overflow: auto; padding: 16px 0; }
+  .panel { width: min(640px, 92vw); padding: 34px 38px; border-radius: 24px; background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04)); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 24px 80px rgba(0,0,0,.5); text-align: center; }
+  .panel h1 { margin: 0 0 8px; font-size: clamp(28px, 4.6vw, 46px); letter-spacing: 2px; background: linear-gradient(90deg, #ffd166, #ef476f, #06d6a0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .panel h2 { margin: 0 0 14px; font-size: 26px; }
+  .panel p { color: #cfd3ff; line-height: 1.75; margin: 8px 0; font-size: 15px; }
+  .small { font-size: 13px; color: #9aa0d8 !important; }
+  .btn { margin-top: 22px; padding: 14px 44px; font-size: 19px; font-weight: 700; letter-spacing: 2px; color: #1a1033; cursor: pointer; border: none; border-radius: 999px; background: linear-gradient(135deg, #ffd166, #ff9f1c); box-shadow: 0 10px 30px rgba(255,159,28,.35); transition: transform .12s ease, box-shadow .12s ease; font-family: inherit; }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(255,159,28,.5); }
+  .btn:active { transform: translateY(1px); }
+  .btn.ghost { background: transparent; color: #e6e8ff; border: 2px solid rgba(255,255,255,.35); box-shadow: none; font-size: 15px; padding: 10px 26px; margin-top: 14px; }
+  .btn:disabled { opacity: .55; cursor: progress; transform: none; }
+  .tutorial { display: flex; gap: 28px; align-items: center; text-align: left; }
+  .gesture-art { flex: 0 0 170px; height: 210px; border-radius: 18px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.14); display: flex; align-items: center; justify-content: center; }
+  .gesture-art svg { width: 140px; height: 180px; }
+  .tutorial-body { flex: 1; min-width: 0; }
+  .hint { margin-top: 14px; min-height: 46px; padding: 12px 14px; border-radius: 12px; font-size: 15px; line-height: 1.5; background: rgba(255,255,255,.07); border-left: 4px solid var(--accent); }
+  .hint.bad { border-left-color: var(--danger); color: #ffd0dc; }
+  .hint.good { border-left-color: var(--accent2); color: #c6ffe8; }
+  .bar-wrap { margin-top: 14px; height: 14px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+  .bar { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #06d6a0, #ffd166); transition: width .08s linear; }
+  .bar-label { margin-top: 8px; font-size: 13px; color: #9aa0d8; }
+  .stats { display: flex; gap: 14px; justify-content: center; margin: 22px 0 6px; }
+  .stat { flex: 1; padding: 16px 8px; border-radius: 16px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
+  .stat .v { font-size: 34px; font-weight: 800; color: var(--accent); line-height: 1.1; }
+  .stat .k { font-size: 13px; color: #9aa0d8; margin-top: 4px; }
+  .error-box { border-left: 4px solid var(--danger); background: rgba(239,71,111,.12); }
+  .loading-dots::after { content: ''; animation: dots 1.2s steps(4, end) infinite; }
+  @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+  @media (max-width: 760px) { .panel { padding: 22px 18px; border-radius: 18px; width: 100%; max-width: 560px; } .panel h1 { font-size: 28px; letter-spacing: 1px; } .panel h2 { font-size: 21px; } .panel p { font-size: 14px; line-height: 1.65; } .btn { padding: 13px 30px; font-size: 17px; margin-top: 16px; } .btn.ghost { padding: 10px 20px; font-size: 14px; } .tutorial { flex-direction: column; gap: 12px; text-align: center; } .gesture-art { flex: 0 0 auto; height: 128px; width: 148px; } .gesture-art svg { width: 96px; height: 112px; } .hint { min-height: 0; font-size: 14px; padding: 10px 12px; } .stats { gap: 10px; margin: 14px 0 4px; } .stat { padding: 12px 6px; } .stat .v { font-size: 26px; } }
+  @media (max-height: 460px) { .overlay { align-items: flex-start; } .panel { padding: 14px 16px; } .panel h1 { font-size: 22px; margin-bottom: 2px; } .panel p { margin: 4px 0; font-size: 13px; } .btn { margin-top: 10px; padding: 10px 26px; font-size: 15px; } .gesture-art { display: none; } .hint { min-height: 0; } }
+</style>
 </head>
 <body>
-测试阈值探针
+<canvas id="game"></canvas>
+
+<div class="overlay" id="screen-start">
+  <div class="panel">
+    <h1>手势切水果</h1>
+    <p>不用鼠标、不用触屏 —— 只伸出食指，对着摄像头挥一挥手，把飞起来的水果切开。</p>
+    <p class="small">摄像头画面只在本机浏览器内处理，不会上传。建议在光线充足、背景简洁的环境下玩。</p>
+    <p class="small">游戏中按 <b>← / →</b> 方向键可以微调手感灵敏度（默认 1.6）：画面够不着边角就调大，太飘就调小。</p>
+    <button class="btn" id="btn-start">开 始</button>
+    <br />
+    <button class="btn ghost" id="btn-fullscreen">全屏游玩</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-loading">
+  <div class="panel">
+    <h2>正在准备<span class="loading-dots"></span></h2>
+    <p id="loading-text">正在请求摄像头权限并加载手部识别模型</p>
+    <p class="small">首次加载需要从 CDN 下载 MediaPipe 模型，请稍等几秒。</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-error">
+  <div class="panel">
+    <h2>出错了</h2>
+    <div class="hint bad error-box" id="error-text"></div>
+    <button class="btn" id="btn-retry">重新尝试</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-tutorial">
+  <div class="panel">
+    <h2>先学会手势</h2>
+    <div class="tutorial">
+      <div class="gesture-art">
+        <svg viewBox="0 0 140 180" xmlns="http://www.w3.org/2000/svg">
+          <g fill="none" stroke="#ffd166" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="62" y1="98" x2="62" y2="34" />
+            <path d="M78 96 q14 -2 16 12 q0 14 -16 12" />
+            <path d="M92 100 q14 0 14 12 q0 12 -14 12" />
+            <path d="M104 110 q12 2 12 14 q0 10 -12 10" />
+            <path d="M44 104 q-16 6 -12 22 q4 14 18 12" />
+            <path d="M44 118 q0 -22 18 -22 h30 q18 0 18 22 v24 q0 22 -22 22 h-22 q-22 0 -22 -22 z" />
+          </g>
+          <g fill="#ffd166"><circle cx="62" cy="26" r="6" /></g>
+        </svg>
+      </div>
+      <div class="tutorial-body">
+        <p style="font-size:17px;color:#fff;margin-top:0;"><b>请只伸出食指，对准摄像头</b></p>
+        <p>掌心朝向摄像头，其他手指自然握拳。距离摄像头约一臂远。</p>
+        <div class="hint" id="tutorial-hint">把右手举到摄像头前……</div>
+        <div class="bar-wrap"><div class="bar" id="tutorial-bar"></div></div>
+        <div class="bar-label" id="tutorial-bar-label">保持手势 1 秒即可开始</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-end">
+  <div class="panel">
+    <h2>时间到！</h2>
+    <div class="stats">
+      <div class="stat"><div class="v" id="end-score">0</div><div class="k">得分</div></div>
+      <div class="stat"><div class="v" id="end-cut">0</div><div class="k">切中 / 出现</div></div>
+    </div>
+    <p class="small" id="end-best">历史最高分：0</p>
+    <button class="btn" id="btn-again">再玩一次</button>
+    <br />
+    <button class="btn ghost" id="btn-restart-camera">重新校准手势</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="screen-lost">
+  <div class="panel">
+    <h2>请把手放回摄像头画面</h2>
+    <p>游戏已暂停，检测到你的手后会继续计时。</p>
+  </div>
+</div>
+
+<video id="cam-probe" playsinline muted autoplay aria-hidden="true"
+       style="position:fixed;left:-4px;bottom:-4px;width:1px;height:1px;opacity:0.01;pointer-events:none;z-index:-1;"></video>
+
+<script src="game.js"></script>
 </body>
 </html>
